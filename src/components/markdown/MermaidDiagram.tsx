@@ -1,7 +1,11 @@
 import { useTranslate } from '../../i18n/index.js'
 import { memo, useEffect, useRef, useState } from 'react'
 import { useTheme } from '../../app/theme.js'
-import { renderMermaid } from '../../services/markdown/mermaid.js'
+import {
+  renderMermaid,
+  mermaidDocument,
+  mermaidDimensions,
+} from '../../services/markdown/mermaid.js'
 
 /** 流式绘制最新内容、保留上次有效图；回答结束后才显示渲染错误。 */
 export const MermaidDiagram = memo(function MermaidDiagram({
@@ -82,7 +86,9 @@ export const MermaidDiagram = memo(function MermaidDiagram({
         className="md-mermaid-status"
         role="status"
         data-rich-kind="mermaid"
-        data-rich-ready={!loading && (!code.trim() || result.failedCode === code) ? 'error' : 'false'}
+        data-rich-ready={
+          !loading && (!code.trim() || result.failedCode === code) ? 'error' : 'false'
+        }
       >
         {!loading && !code.trim()
           ? t('mermaidEmpty')
@@ -93,12 +99,24 @@ export const MermaidDiagram = memo(function MermaidDiagram({
     )
   }
 
+  const dimensions = mermaidDimensions(result.svg)
   return (
-    <div
-      className="md-mermaid-diagram"
-      data-rich-kind="mermaid"
-      data-rich-ready="true"
-      dangerouslySetInnerHTML={{ __html: result.svg }}
-    />
+    <div className="md-mermaid-diagram" data-rich-kind="mermaid" data-rich-ready="true">
+      <iframe
+        title="Mermaid"
+        sandbox=""
+        referrerPolicy="no-referrer"
+        srcDoc={mermaidDocument(result.svg, dark)}
+        style={{
+          display: 'block',
+          width: '100%',
+          maxWidth: dimensions.width ? `${dimensions.width}px` : undefined,
+          margin: '0 auto',
+          height: 'auto',
+          aspectRatio: dimensions.aspectRatio,
+          border: 0,
+        }}
+      />
+    </div>
   )
 })

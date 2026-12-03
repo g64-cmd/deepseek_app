@@ -20,6 +20,8 @@ export type DocParseMode = 'text' | 'rich'
 /** 本机设置，存 localStorage：API Key、语言、主题、位置、朗读音色、深度思考与智能搜索开关、思考强度、模型、文档解析方式、侧边栏收起状态 */
 type Settings = {
   apiKey: string | null
+  /** 仅显式修改递增；冷启动水合不代表切换账户。 */
+  apiKeyRevision: number
   locale: Locale
   themePreference: ThemePreference
   location: UserLocation | null
@@ -127,6 +129,7 @@ const initialDocParseMode = (): DocParseMode =>
 export const useSettings = create<Settings>(() => ({
   // 原生侧 API Key 存于 Keystore 加密存储（见 hydrateApiKey），Web 侧仍读 localStorage
   apiKey: secureCredentialsAvailable ? null : read(KEYS.apiKey),
+  apiKeyRevision: 0,
   locale: initialLocale(),
   location: initialLocation(),
   themePreference: initialThemePreference(),
@@ -168,7 +171,10 @@ export const setApiKey = (apiKey: string | null) => {
   } else {
     write(KEYS.apiKey, apiKey)
   }
-  useSettings.setState({ apiKey })
+  useSettings.setState((state) => ({
+    apiKey,
+    apiKeyRevision: state.apiKeyRevision + (state.apiKey !== apiKey ? 1 : 0),
+  }))
 }
 
 /** 启动时把 Keystore 中的 API Key 注入内存；首次升级时迁移 localStorage 明文并清除。须在渲染前完成。 */

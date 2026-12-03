@@ -11,6 +11,9 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.security.InvalidKeyException;
+import java.security.UnrecoverableKeyException;
+import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -28,7 +31,7 @@ public class SecureStoragePlugin extends Plugin {
     private static final String KEY_ALIAS = "whalechat_api_key";
 
     @PluginMethod
-    public void set(PluginCall call) {
+    public synchronized void set(PluginCall call) {
         String value = call.getString("value");
         try {
             Context context = getContext();
@@ -39,7 +42,13 @@ public class SecureStoragePlugin extends Plugin {
                 return;
             }
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, getKey());
+            try {
+                cipher.init(Cipher.ENCRYPT_MODE, getKey());
+            } catch (InvalidKeyException | UnrecoverableKeyException error) {
+                resetKey();
+                cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE, getKey());
+            }
             String stored = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP)
                     + ":" + Base64.encodeToString(
                             cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
@@ -52,23 +61,45 @@ public class SecureStoragePlugin extends Plugin {
     }
 
     @PluginMethod
-    public void get(PluginCall call) {
+    public synchronized void get(PluginCall call) {
         JSObject result = new JSObject();
         try {
             String stored = getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .getString(PREF_KEY, null);
             if (stored != null) {
-                String[] parts = stored.split(":");
+                String[] parts = stored.split(":", -1);
+                if (parts.length != 2) {
+                    throw new IllegalArgumentException("Invalid encrypted record");
+                }
+                byte[] iv = Base64.decode(parts[0], Base64.NO_WRAP);
+                byte[] ciphertext = Base64.decode(parts[1], Base64.NO_WRAP);
+                if (iv.length != 12 || ciphertext.length < 16) {
+                    throw new IllegalArgumentException("Invalid encrypted record size");
+                }
                 Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
                 cipher.init(Cipher.DECRYPT_MODE, getKey(),
-                        new GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)));
+                        new GCMParameterSpec(128, iv));
                 result.put("value", new String(
-                        cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)),
+                        cipher.doFinal(ciphertext),
                         StandardCharsets.UTF_8));
             }
             call.resolve(result);
         } catch (Exception error) {
-            // 密文损坏或 Keystore 密钥失效（如异常恢复）：清除记录并按无值处理，由用户重新输入
+            if (error instanceof InvalidKeyException || error instanceof UnrecoverableKeyException) {
+                try {
+                    resetKey();
+                    getKey();
+                } catch (Exception recoveryError) {
+                    call.reject("secure storage key recovery failed", recoveryError);
+                    return;
+                }
+            } else if (!(error instanceof AEADBadTagException
+                    || error instanceof IllegalArgumentException
+                    || error instanceof ArrayIndexOutOfBoundsException)) {
+                // Provider/Keystore 瞬时故障必须保留密文，供下次读取重试。
+                call.reject("secure storage read failed", error);
+                return;
+            }
             getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit().remove(PREF_KEY).apply();
             call.resolve(result);
@@ -76,7 +107,7 @@ public class SecureStoragePlugin extends Plugin {
     }
 
     /** 首次使用时在 AndroidKeyStore 生成不可导出的 AES-256 密钥 */
-    private SecretKey getKey() throws Exception {
+    synchronized SecretKey getKey() throws Exception {
         KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
         keyStore.load(null);
         KeyStore.Entry entry = keyStore.getEntry(KEY_ALIAS, null);
@@ -92,5 +123,11 @@ public class SecureStoragePlugin extends Plugin {
                 .setKeySize(256)
                 .build());
         return generator.generateKey();
+    }
+
+    synchronized void resetKey() throws Exception {
+        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        keyStore.load(null);
+        keyStore.deleteEntry(KEY_ALIAS);
     }
 }

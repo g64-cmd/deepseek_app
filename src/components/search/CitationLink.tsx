@@ -2,6 +2,7 @@ import type { SyntheticEvent } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import type { Source } from '../../services/chat/view.js'
 import { platform } from '../../platform/index.js'
+import { isWebUrl } from '../../utils/url.js'
 import { HoverCard, type HoverCardTrigger } from './HoverCard.js'
 import { SourceCard } from './SourceCard.js'
 
@@ -14,7 +15,9 @@ export const CitationLink = ({ source }: { source: Source }) => {
   const open = (event: SyntheticEvent<HTMLElement>) => {
     event.preventDefault()
     event.stopPropagation()
-    void platform.openExternal(source.url)
+    if (isWebUrl(source.url)) {
+      void platform.openExternal(source.url)
+    }
   }
   const renderTrigger: HoverCardTrigger = ({ domRef, domProps }) => (
     <span

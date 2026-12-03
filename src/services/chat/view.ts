@@ -121,7 +121,8 @@ class SourceRegistry {
     }
     const siteName = metadata?.site_name?.trim() || getSiteName(url)
     const snippet = metadata?.snippet?.trim() || null
-    const siteIcon = metadata?.site_icon?.trim() || null
+    const icon = metadata?.site_icon?.trim()
+    const siteIcon = icon && isWebUrl(icon) ? icon : null
     const existing = this.byUrl.get(url)
     if (existing) {
       // 同一网页可能先被打开，或先返回不完整元数据；后续结果补齐，不覆盖已有正文信息。
@@ -276,14 +277,17 @@ export const buildReplyView = (reply: AssistantMessage, streaming: boolean): Rep
 
     if (input.action === 'search') {
       const { queries } = input
-      const found =
-        result?.type === 'web_search_tool_result'
-          ? result.content.flatMap((item) =>
-              item.type === 'web_search_result'
-                ? (registry.add(item.url, item.title, item.page_age, item) ?? [])
-                : []
-            )
-          : []
+      const found = [
+        ...new Set(
+          result?.type === 'web_search_tool_result'
+            ? result.content.flatMap((item) =>
+                item.type === 'web_search_result'
+                  ? (registry.add(item.url, item.title, item.page_age, item) ?? [])
+                  : []
+              )
+            : []
+        ),
+      ]
       // 普通搜索按种类聚合到首次出现的位置；边想边搜只合并相邻、同种类的调用。
       const target = isDeepSearchKind(kind)
         ? last?.type === 'search' && last.kind === kind

@@ -98,44 +98,73 @@ export const toggleReadAloud = (
     let nextTime = 0
     let lastSource: AudioBufferSourceNode | null = null
     let rest = new Uint8Array(0)
+    const obsolete = () => controller.signal.aborted || current?.controller !== controller
     try {
+      if (context.state === 'suspended') {
+        await context.resume()
+      }
+      if (obsolete()) {
+        return
+      }
       const stream = await synthesize(apiKey ?? '', text, ttsVoice, controller.signal)
       const reader = stream.getReader()
-      controller.signal.addEventListener('abort', () => void reader.cancel().catch(() => {}))
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) {
-          break
+      const cancel = () => void reader.cancel().catch(() => {})
+      let finished = false
+      controller.signal.addEventListener('abort', cancel, { once: true })
+      try {
+        for (;;) {
+          if (obsolete()) {
+            cancel()
+            return
+          }
+          const { done, value } = await reader.read()
+          if (obsolete()) {
+            cancel()
+            return
+          }
+          if (done) {
+            finished = true
+            break
+          }
+          const bytes = new Uint8Array(rest.length + value.length)
+          bytes.set(rest)
+          bytes.set(value, rest.length)
+          const samples = toFloat32(bytes)
+          rest = bytes.slice(samples.length * 2)
+          if (samples.length === 0) {
+            continue
+          }
+          const buffer = context.createBuffer(1, samples.length, TTS_SAMPLE_RATE)
+          buffer.copyToChannel(samples, 0)
+          const source = context.createBufferSource()
+          source.buffer = buffer
+          source.connect(context.destination)
+          // 网络慢于播放时从当前时间续上，不补播过去的时间
+          nextTime = Math.max(nextTime, context.currentTime + (lastSource ? 0 : START_DELAY))
+          source.start(nextTime)
+          nextTime += buffer.duration
+          lastSource = source
+          if (!obsolete() && useReadAloud.getState().status === 'loading') {
+            useReadAloud.setState({ status: 'playing' })
+          }
         }
-        const bytes = new Uint8Array(rest.length + value.length)
-        bytes.set(rest)
-        bytes.set(value, rest.length)
-        const samples = toFloat32(bytes)
-        rest = bytes.slice(samples.length * 2)
-        if (samples.length === 0) {
-          continue
+      } finally {
+        controller.signal.removeEventListener('abort', cancel)
+        if (!finished) {
+          cancel()
         }
-        const buffer = context.createBuffer(1, samples.length, TTS_SAMPLE_RATE)
-        buffer.copyToChannel(samples, 0)
-        const source = context.createBufferSource()
-        source.buffer = buffer
-        source.connect(context.destination)
-        // 网络慢于播放时从当前时间续上，不补播过去的时间
-        nextTime = Math.max(nextTime, context.currentTime + (lastSource ? 0 : START_DELAY))
-        source.start(nextTime)
-        nextTime += buffer.duration
-        lastSource = source
-        if (useReadAloud.getState().status === 'loading') {
-          useReadAloud.setState({ status: 'playing' })
-        }
+        reader.releaseLock()
       }
-      if (lastSource) {
+      if (obsolete()) {
+        return
+      }
+      if (lastSource && context.currentTime < nextTime) {
         lastSource.onended = () => finish(controller)
       } else {
         finish(controller)
       }
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (!obsolete()) {
         finish(controller)
         onError(error)
       }

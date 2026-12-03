@@ -1,4 +1,5 @@
 import { navigateToExternal } from './native.js'
+import { isWebUrl } from '../utils/url.js'
 
 /**
  * 外链点击委托（仅原生平台注册）：WebView 未实现 onCreateWindow，页面里
@@ -22,8 +23,8 @@ export const delegateExternalAnchors = (): (() => void) => {
       return
     }
     const href = anchor.getAttribute('href')
-    if (href && /^https?:/i.test(href)) {
-      event.preventDefault()
+    event.preventDefault()
+    if (href && isWebUrl(href)) {
       navigateToExternal(href)
     }
   }

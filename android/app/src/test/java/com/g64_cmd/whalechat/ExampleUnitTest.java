@@ -1,4 +1,4 @@
-package com.getcapacitor.myapp;
+package com.g64_cmd.whalechat;
 
 import static org.junit.Assert.*;
 

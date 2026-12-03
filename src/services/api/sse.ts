@@ -116,8 +116,10 @@ export async function* readServerSentEvents(
   const decoder = new ServerSentEventDecoder()
   let finished = false
   try {
+    signal?.throwIfAborted()
     for (;;) {
       const { done, value } = await reader.read()
+      signal?.throwIfAborted()
       if (done) {
         finished = true
         yield* decoder.push(textDecoder.decode())
@@ -129,7 +131,7 @@ export async function* readServerSentEvents(
   } finally {
     signal?.removeEventListener('abort', onAbort)
     if (!finished) {
-      reader.cancel().catch(() => {})
+      reader.cancel(signal?.reason).catch(() => {})
     }
     reader.releaseLock()
   }

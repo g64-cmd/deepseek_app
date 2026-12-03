@@ -1,6 +1,7 @@
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
 import { createId } from '../utils/id.js'
+import { isWebUrl } from '../utils/url.js'
 import type { PlatformAdapter, SaveFileResult } from './index.js'
 
 /** Blob → 纯 base64（不含 data: 前缀）；Filesystem.writeFile 以 base64 承载二进制 */
@@ -186,7 +187,7 @@ export const cleanupExportCache = async (): Promise<void> => {
  * 因此 window.open / target=_blank 在原生侧无效。
  */
 export const navigateToExternal = (url: string) => {
-  if (!/^https?:/i.test(url)) {
+  if (!isWebUrl(url)) {
     return
   }
   const anchor = document.createElement('a')

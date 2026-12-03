@@ -101,10 +101,7 @@ export const verifyApiKey = async (apiKey: string, signal?: AbortSignal): Promis
 }
 
 /** GET /user/balance 查询账户余额（不产生费用）；金额为字符串，调用方直接展示 */
-export const fetchBalance = async (
-  apiKey: string,
-  signal?: AbortSignal
-): Promise<UserBalance> => {
+export const fetchBalance = async (apiKey: string, signal?: AbortSignal): Promise<UserBalance> => {
   const response = await request(`${API_ORIGIN}/user/balance`, {
     method: 'GET',
     headers: { Authorization: `Bearer ${apiKey}` },
@@ -135,15 +132,17 @@ export const uploadFile = async (
     body: form,
     signal,
   })
-  return (await response.json()) as FileObject
-}
-
-/** DELETE /anthropic/v1/files/{file_id} */
-export const deleteFile = async (apiKey: string, fileId: string): Promise<void> => {
-  await request(`${ANTHROPIC_BASE_URL}/files/${encodeURIComponent(fileId)}`, {
-    method: 'DELETE',
-    headers: anthropicHeaders(apiKey, true),
-  })
+  const body: unknown = await response.json().catch(() => null)
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    !('id' in body) ||
+    typeof body.id !== 'string' ||
+    !body.id.trim()
+  ) {
+    throw new ApiError('protocol', 'Invalid upload response')
+  }
+  return body as FileObject
 }
 
 const hasFile = (body: CreateMessageRequest) =>

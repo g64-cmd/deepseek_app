@@ -125,7 +125,7 @@ export const markBalanceStale = (): void => {
 
 // 更换或清除 API Key 后旧余额不再有意义
 useSettings.subscribe((state, previous) => {
-  if (state.apiKey !== previous.apiKey) {
+  if (state.apiKeyRevision !== previous.apiKeyRevision) {
     clearCache()
   }
 })

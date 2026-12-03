@@ -3,8 +3,28 @@ type Mermaid = typeof import('mermaid').default
 let mermaidPromise: Promise<Mermaid> | null = null
 let nextId = 0
 
-/** 转义图片标签，对同一图中的全部标签生效。 */
-const sanitizeMermaid = (code: string) => code.replace(/<((?:img|image)\s+)/gi, '&lt;$1')
+/** 只保留 Mermaid 文本标签中的无属性换行；最终 SVG 仍在无脚本沙箱内。 */
+export const sanitizeMermaid = (code: string) =>
+  code.replace(/<(?!br\s*\/?>)(?=[a-z!/?])/gi, '&lt;')
+
+export const mermaidDocument = (svg: string, dark: boolean) =>
+  `<!doctype html><meta name="color-scheme" content="${dark ? 'dark' : 'light'}"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; base-uri 'none'; form-action 'none'"><style>html,body{margin:0;overflow:hidden;background:transparent;color-scheme:${dark ? 'dark' : 'light'}}svg{display:block;max-width:100%;height:auto;margin:auto}</style>${svg}`
+
+/** 用 SVG 的固有比例自适应高度，无需向沙箱开放脚本或同源访问。 */
+export const mermaidDimensions = (svg: string) => {
+  const values = /\bviewBox=["']([^"']+)["']/
+    .exec(svg)?.[1]
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number)
+  const width = values?.[2]
+  const height = values?.[3]
+  const valid =
+    width && height && Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
+  return valid
+    ? { width, height, aspectRatio: `${width} / ${height}` }
+    : { width: undefined, height: undefined, aspectRatio: '2 / 1' }
+}
 
 type RenderJob = {
   run: (mermaid: Mermaid) => Promise<string | null>
@@ -85,9 +105,31 @@ export const renderMermaid = (
           securityLevel: 'strict',
           startOnLoad: false,
           suppressErrorRendering: true,
+          htmlLabels: false,
+          flowchart: { htmlLabels: false },
+          themeCSS: '',
+          fontFamily: 'sans-serif',
+          altFontFamily: 'sans-serif',
+          secure: [
+            'secure',
+            'securityLevel',
+            'startOnLoad',
+            'maxTextSize',
+            'suppressErrorRendering',
+            'maxEdges',
+            'themeCSS',
+            'fontFamily',
+            'altFontFamily',
+            'themeVariables',
+            'htmlLabels',
+            'flowchart',
+          ],
         })
 
-        const { svg } = await mermaid.render(`standalone-mermaid-${nextId++}`, sanitizeMermaid(code))
+        const { svg } = await mermaid.render(
+          `standalone-mermaid-${nextId++}`,
+          sanitizeMermaid(code)
+        )
         return isCancelled() ? null : svg
       },
     })

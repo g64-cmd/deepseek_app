@@ -165,11 +165,28 @@ const readDelta = (value: unknown): ContentBlockDelta | null => {
   }
 }
 
-const isUsage = (value: unknown) =>
-  isRecord(value) &&
-  ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'].every(
-    (key) => typeof value[key] === 'number' && Number.isFinite(value[key])
+const isUsage = (value: unknown) => {
+  if (!isRecord(value)) {
+    return false
+  }
+  const tool = value.server_tool_use
+  return (
+    [
+      'input_tokens',
+      'cache_creation_input_tokens',
+      'cache_read_input_tokens',
+      'output_tokens',
+    ].every(
+      (key) => typeof value[key] === 'number' && Number.isFinite(value[key]) && value[key] >= 0
+    ) &&
+    (tool === undefined ||
+      (isRecord(tool) &&
+        ['web_search_requests', 'tool_search'].every((key) => {
+          const count = tool[key]
+          return typeof count === 'number' && Number.isFinite(count) && count >= 0
+        })))
   )
+}
 
 /** 未识别或无法安全消费的事件静默丢弃，不影响后续有效内容与正常结束。 */
 export const readMessageEvent = (value: unknown): MessageStreamEvent | null => {
