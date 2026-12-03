@@ -8,7 +8,7 @@ let api, runtime
 const created = new Map(),
   revoked = []
 const listeners = new Map()
-const keys = ['FileReader', 'document', 'HTMLElement']
+const keys = ['FileReader', 'document', 'HTMLElement', 'window']
 const originals = new Map(
   keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)])
 )
@@ -35,6 +35,7 @@ const attachment = (name, values = {}) => ({
   ...values,
 })
 before(async () => {
+  globalThis.window = new EventTarget()
   globalThis.HTMLElement = dom.TestHTMLElement
   globalThis.document = {
     body: new dom.TestHTMLElement(),

@@ -211,18 +211,30 @@ before(async () => {
     })
     .listen(0, '127.0.0.1')
   await new Promise((resolve) => server.once('listening', resolve))
+  let browserStderr = ''
+  let browserError = ''
   browser = spawn(
     chrome,
     [
       '--headless=new',
+      ...(process.env.CI || process.env.BROWSER_NO_SANDBOX === '1'
+        ? ['--no-sandbox', '--disable-dev-shm-usage']
+        : []),
       '--no-first-run',
       '--no-default-browser-check',
       '--remote-debugging-port=0',
       `--user-data-dir=${profile}`,
       'about:blank',
     ],
-    { windowsHide: true, stdio: 'ignore' }
+    { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }
   )
+  browser.stderr.setEncoding('utf8')
+  browser.stderr.on('data', (chunk) => {
+    browserStderr = (browserStderr + chunk).slice(-65536)
+  })
+  browser.on('error', (error) => {
+    browserError = error.message
+  })
   let port
   for (let i = 0; i < 200; i++) {
     try {
@@ -232,23 +244,32 @@ before(async () => {
       await sleep(50)
     }
   }
-  assert.ok(port, 'Browser did not expose CDP')
-  const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json()
-  cdp = await Cdp.connect(pages.find((page) => page.type === 'page').webSocketDebuggerUrl)
-  console.log('C2 browser:', JSON.stringify(await cdp.call('Browser.getVersion')))
-  await cdp.call('Network.enable')
-  await cdp.call('Page.enable')
-  await cdp.call('Network.setBlockedURLs', { urls: ['https://*', 'http://fixture.invalid/*'] })
-  await cdp.call('Emulation.setDeviceMetricsOverride', {
-    width: 1200,
-    height: 900,
-    deviceScaleFactor: 1,
-    mobile: false,
-  })
-  await cdp.call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}` })
-  await wait('window.c2 && document.querySelector("[data-app-ready=true]")')
-  await run('c2.seed()')
-  await loadedStyles()
+  try {
+    assert.ok(port, 'Browser did not expose CDP')
+    const pages = await (
+      await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(10_000) })
+    ).json()
+    cdp = await Cdp.connect(pages.find((page) => page.type === 'page').webSocketDebuggerUrl)
+    console.log('C2 browser:', JSON.stringify(await cdp.call('Browser.getVersion')))
+    await cdp.call('Network.enable')
+    await cdp.call('Page.enable')
+    await cdp.call('Network.setBlockedURLs', { urls: ['https://*', 'http://fixture.invalid/*'] })
+    await cdp.call('Emulation.setDeviceMetricsOverride', {
+      width: 1200,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    })
+    await cdp.call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}` })
+    await wait('window.c2 && document.querySelector("[data-app-ready=true]")')
+    await run('c2.seed()')
+    await loadedStyles()
+  } catch (error) {
+    throw new Error(
+      `Browser startup/CDP failed: ${error.message}\n${browserError}\n${browserStderr}`,
+      { cause: error }
+    )
+  }
 })
 
 beforeEach(async () => {
@@ -659,4 +680,274 @@ test('coarse pointer modal footer buttons retain a 44px minimum hit height', asy
     `(()=>{const node=document.querySelector('#fixture-footer');return {height:node.getBoundingClientRect().height,minHeight:parseFloat(getComputedStyle(node).minHeight)}})()`
   )
   assert.ok(geometry.height >= 44 && geometry.minHeight >= 44)
+})
+
+test('persistent live regions remain outside inert roots and toast links accept focus in a modal', async () => {
+  await run('void(window.liveRegion = document.querySelector("[data-app-live-region=toast]"))')
+  await activate('#fixture-open')
+  await run(
+    'c2.showToast({key:"uploadFileStatusFailed",link:{key:"uploadDeleteFiles",href:"https://example.invalid"}})'
+  )
+  await check('window.liveRegion === document.querySelector("[data-app-live-region=toast]")')
+  await check(
+    'window.liveRegion.parentElement === document.body && !window.liveRegion.closest("[inert]")'
+  )
+  await focus('[data-app-live-region=toast] a')
+  await check('document.activeElement.closest("[data-app-live-region=toast]") !== null')
+  await key('Escape')
+  await check('document.querySelector("[role=dialog]") === null')
+})
+
+test('mobile Enter inserts a newline and modal drops do not alter the underlying draft', async () => {
+  await viewport(390, 844, true)
+  await focus('main textarea')
+  await cdp.call('Input.insertText', { text: 'draft line' })
+  await key('Enter')
+  await check('document.querySelector("main textarea").value', 'draft line\n')
+  await run('c2.openSettings()')
+  await wait('document.querySelector("[role=dialog]")')
+  await run(
+    `(()=>{const transfer=new DataTransfer();transfer.items.add(new File(['x'],'blocked.txt',{type:'text/plain'}));document.dispatchEvent(new DragEvent('dragenter',{dataTransfer:transfer,bubbles:true}));document.dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}));})()`
+  )
+  await check('document.querySelector("main textarea").value', 'draft line\n')
+  await check('document.querySelectorAll("main [class*=card]").length', 0)
+})
+
+test('Escape cancels message editing and restores the edit trigger', async () => {
+  await activate('[data-message-role=user] [data-edit-trigger]')
+  await wait('document.querySelector("[data-message-role=user] textarea")')
+  await key('Escape')
+  await check('document.querySelector("[data-message-role=user] textarea") === null')
+  await check('document.activeElement.hasAttribute("data-edit-trigger")')
+})
+
+test('closing API key settings aborts verification and a late response cannot save a key', async () => {
+  await run('c2.deferKeyVerification(); c2.openSettings("data")')
+  await wait('document.querySelector("input[type=password]")')
+  await focus('input[type=password]')
+  await cdp.call('Input.insertText', { text: 'fixture-verification' })
+  await key('Enter')
+  await wait('c2.keyVerificationState().aborted === false')
+  await key('Escape')
+  await check('c2.keyVerificationState().aborted', true)
+  await run('c2.finishKeyVerification()')
+  await check('c2.keyVerificationState().saved', false)
+})
+
+test('image stage closes at 1x and pointer cancellation clears a clamped pan', async () => {
+  await run('c2.image()')
+  await wait('document.querySelector("[role=dialog] img")?.naturalWidth > 0')
+  await run(
+    `(()=>{const img=document.querySelector('[role=dialog] img');img.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,clientX:img.getBoundingClientRect().left+100,clientY:img.getBoundingClientRect().top+50}));})()`
+  )
+  await run(
+    `(()=>{const img=document.querySelector('[role=dialog] img');img.setPointerCapture=()=>{};img.dispatchEvent(new PointerEvent('pointerdown',{pointerId:1,clientX:100,clientY:100,bubbles:true}));img.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,clientX:10000,clientY:10000,bubbles:true}));})()`
+  )
+  await check('document.querySelector("[role=dialog] img").style.transformOrigin', '0px 0px')
+  await run(
+    `(()=>{const img=document.querySelector('[role=dialog] img');img.dispatchEvent(new PointerEvent('pointercancel',{pointerId:1,bubbles:true}));img.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,clientX:-10000,clientY:-10000,bubbles:true}));})()`
+  )
+  await check('document.querySelector("[role=dialog] img").style.transformOrigin', '0px 0px')
+  await key('Escape')
+  await run('c2.image()')
+  await wait('document.querySelector("[role=dialog] img")?.naturalWidth > 0')
+  await run('document.querySelector("[role=dialog] img").parentElement.click()')
+  await check('document.querySelector("[role=dialog]") === null')
+})
+
+test('real Mermaid rendering is sandboxed, keeps its aspect ratio and cannot load injected external resources', async () => {
+  const requests = []
+  const listener = ({ request }) => {
+    if (request.url.includes('mermaid-probe.invalid')) requests.push(request.url)
+  }
+  if (!cdp.listeners.has('Network.requestWillBeSent'))
+    cdp.listeners.set('Network.requestWillBeSent', new Set())
+  cdp.listeners.get('Network.requestWillBeSent').add(listener)
+  try {
+    await run(
+      `c2.diagram(${JSON.stringify('flowchart TD\nA["第一行<br/>第二行"] --> B --> C --> D --> E --> F')})`
+    )
+    await wait('document.querySelector("[data-rich-kind=mermaid][data-rich-ready=true] iframe")')
+    await check(
+      `(()=>{const frame=document.querySelector('[data-rich-kind=mermaid] iframe');const r=frame.getBoundingClientRect();return frame.getAttribute('sandbox')==='' && r.height>10 && frame.contentDocument===null && !frame.parentElement.querySelector('svg')})()`
+    )
+    await check(
+      `(()=>{const frame=document.querySelector('[data-rich-kind=mermaid] iframe'),svg=new DOMParser().parseFromString(frame.srcdoc,'text/html').querySelector('svg'),[,,w,h]=svg.getAttribute('viewBox').split(/\\s+/).map(Number),r=frame.getBoundingClientRect();return frame.style.maxWidth===w+'px' && r.width<=w+1 && Math.abs(r.height-r.width*h/w)<1 && svg.textContent.includes('第一行') && svg.textContent.includes('第二行')})()`
+    )
+    const malicious = `%%{init: {"themeCSS":"@import url(https://mermaid-probe.invalid/style.css);", "fontFamily":"probe;src:url(https://mermaid-probe.invalid/font)", "altFontFamily":"probe", "flowchart":{"htmlLabels":true}}}%%\nflowchart TD\nA["<img/src='https://mermaid-probe.invalid/image'> <video src='https://mermaid-probe.invalid/video'>label</video>"] --> B[mermaid-probe-marker]`
+    await run(
+      'void(window.__previousDiagram = document.querySelector("[data-rich-kind=mermaid] iframe").srcdoc)'
+    )
+    await run(`c2.diagram(${JSON.stringify(malicious)})`)
+    await wait(
+      'document.querySelector("[data-rich-kind=mermaid] iframe")?.srcdoc !== window.__previousDiagram && document.querySelector("[data-rich-kind=mermaid] iframe")?.srcdoc.includes("mermaid-probe-marker")'
+    )
+    await check('document.querySelector("#root img[src*=mermaid-probe]") === null')
+    assert.deepEqual(requests, [])
+    await run('c2.setThemePreference("dark")')
+    await wait(
+      'document.querySelector("[data-rich-kind=mermaid] iframe")?.srcdoc.includes("color-scheme:dark")'
+    )
+    await check(
+      'document.querySelector("[data-rich-kind=mermaid] iframe").getAttribute("sandbox")',
+      ''
+    )
+  } finally {
+    cdp.listeners.get('Network.requestWillBeSent').delete(listener)
+  }
+})
+
+test('Tab remains trapped in the mobile drawer when its nonmodal history search is on top', async () => {
+  await viewport(390, 844, true)
+  await run('c2.openMobileSider()')
+  await activate('[role=dialog] [data-open-history-search]')
+  await wait('document.querySelector("[data-history-search]")')
+  for (let index = 0; index < 18; index++) {
+    await key('Tab')
+    await check('document.activeElement.closest("[role=dialog]") !== null')
+  }
+  await key('Escape')
+  await check('document.querySelector("[data-history-search]") === null')
+  await check('document.querySelector("[role=dialog]") !== null')
+})
+
+test('320px coarse-pointer chat controls retain 44px targets without horizontal overflow', async () => {
+  await viewport(320, 740, true)
+  await cdp.call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+  await run('c2.seed()')
+  const bounds = await cdp.evaluate(
+    `(()=>{const controls=[...document.querySelectorAll('main textarea')][0].parentElement.parentElement;return [...controls.querySelectorAll('button')].filter(node=>node.getClientRects().length).map(node=>{const r=node.getBoundingClientRect();return {name:node.getAttribute('aria-label'),width:r.width,height:r.height,left:r.left,right:r.right}})})()`
+  )
+  for (const control of bounds) {
+    assert.ok(control.width >= 44 && control.height >= 44, JSON.stringify(control))
+    assert.ok(control.left >= 0 && control.right <= 320, JSON.stringify(control))
+  }
+})
+
+test('Tooltip describes its focused trigger, handles Escape before the modal, and closes on disable', async () => {
+  await activate('#fixture-open')
+  await focus('#fixture-tooltip')
+  await wait('document.querySelector("[role=tooltip]")')
+  await check(
+    'document.getElementById(document.activeElement.getAttribute("aria-describedby")).textContent',
+    'Keyboard help'
+  )
+  await key('Escape')
+  await check('document.querySelector("[role=tooltip]") === null')
+  await check('document.querySelector("[role=dialog]") !== null')
+  await focus('#fixture-field')
+  await focus('#fixture-tooltip')
+  await wait('document.querySelector("[role=tooltip]")')
+  await run('void(document.querySelector("#fixture-tooltip").disabled = true)')
+  await wait('!document.querySelector("[role=tooltip]")')
+})
+
+test('a modal and earlier Toast link remain in one DOM-ordered forward and reverse Tab cycle', async () => {
+  await run(
+    'c2.showToast({key:"uploadFileStatusFailed",link:{key:"uploadDeleteFiles",href:"https://example.invalid"}})'
+  )
+  await activate('#fixture-open')
+  await focus('[data-app-live-region=toast] a')
+  const count = await cdp.evaluate(
+    `(()=>{const nodes=[...document.querySelectorAll('button,a[href],input,select,textarea,[tabindex]')].filter(n=>n.closest('[role=dialog],[data-app-live-region=toast]') && !n.disabled && n.tabIndex>=0 && n.getClientRects().length);return nodes.length})()`
+  )
+  for (const modifiers of [0, 8]) {
+    for (let index = 0; index < count * 2; index++) {
+      await key('Tab', modifiers)
+      await check(
+        'document.activeElement.closest("[role=dialog],[data-app-live-region=toast]") !== null'
+      )
+    }
+    await check('document.activeElement.closest("[data-app-live-region=toast]") !== null')
+  }
+  await focus('#fixture-footer')
+  await key('Tab')
+  await check('document.activeElement.closest("[data-app-live-region=toast]") !== null')
+  await key('Tab', 8)
+  await check('document.activeElement.id', 'fixture-footer')
+})
+
+test('coarse-pointer attachment centers and file text do not hit the separate delete targets', async () => {
+  await viewport(430, 900, true)
+  await cdp.call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+  await run('c2.mockUploads("deepseek-flash"); c2.selectImage("image/png")')
+  await wait(`document.querySelector('main button[aria-label="draft-image.png"]')`)
+  await run('c2.selectDocument()')
+  await wait('c2.imageState().attachments === 2')
+  await check(
+    `(()=>{const preview=document.querySelector('main button[aria-label="draft-image.png"]');const r=preview.getBoundingClientRect();const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return !!hit?.closest('button[aria-label="draft-image.png"]') && !hit.closest('button[aria-label="删除"]')})()`
+  )
+  await run(`document.querySelector('main button[aria-label="draft-image.png"]').click()`)
+  await wait('document.querySelector("[role=dialog] img")')
+  await key('Escape')
+  await check('c2.imageState().attachments', 2)
+  await run('c2.failDraftImage()')
+  await check(
+    `(()=>{const image=document.querySelector('main img[alt="draft-image.png"]');const r=image.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')?.getAttribute('aria-label')?.includes('重试') ?? false})()`
+  )
+  await run(
+    `document.querySelector('main [title="readable-document.txt"]').scrollIntoView({inline:'end',block:'nearest'})`
+  )
+  const labels = await cdp.evaluate(
+    `(()=>{const card=document.querySelector('main [title="readable-document.txt"]'),remove=card.querySelector('button[aria-label="删除"]'),d=remove.getBoundingClientRect();return [...card.children[1].children].map(node=>{const r=node.getBoundingClientRect(),hit=document.elementFromPoint(r.right-2,r.y+r.height/2);return {text:node.textContent,right:r.right,deleteLeft:d.left,hitDelete:!!hit?.closest('button[aria-label="删除"]')}})})()`
+  )
+  assert.equal(labels.length, 2)
+  for (const label of labels)
+    assert.ok(label.right <= label.deleteLeft && !label.hitDelete, JSON.stringify(label))
+  await run(
+    `document.querySelector('main img[alt="draft-image.png"]').parentElement.querySelector('button[aria-label="删除"]').focus()`
+  )
+  await check(
+    `(()=>{const button=document.activeElement;const r=button.getBoundingClientRect(),parent=button.parentElement.getBoundingClientRect();return getComputedStyle(button.parentElement).overflow==='visible' && getComputedStyle(button).outlineStyle==='solid' && r.top-4>=parent.top && r.bottom+4<=parent.bottom})()`
+  )
+})
+
+test('aria-disabled HTTPS hints and Copied feedback remain visible; hover hints dismiss globally', async () => {
+  await activate('#fixture-open')
+  await focus('[role=dialog] button[aria-disabled=true]')
+  await wait('document.querySelector("[role=tooltip]")?.textContent.includes("HTTPS")')
+  await key('Escape')
+  await check('document.querySelector("[role=dialog]") !== null')
+  await focus('#fixture-field')
+  const point = await cdp.evaluate(
+    `(()=>{const r=document.querySelector('#fixture-tooltip').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`
+  )
+  await cdp.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+  await wait('document.querySelector("[role=tooltip]")?.textContent === "Keyboard help"')
+  await check('document.activeElement.id', 'fixture-field')
+  await key('Escape')
+  await check('document.querySelector("[role=tooltip]") === null')
+  await key('Escape')
+  await run(
+    `Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{window.__copied=true}}}); c2.setLocale('en-US')`
+  )
+  await focus('[data-message-role=assistant] button[aria-label=Copy]')
+  await wait('document.querySelector("[role=tooltip]")?.textContent === "Copy"')
+  await key('Enter')
+  await wait('document.querySelector("[role=tooltip]")?.textContent === "Copied"')
+  await check('window.__copied', true)
+  await key('Escape')
+  await check('document.querySelector("[role=tooltip]") === null')
+})
+
+test('ImageViewer clamps the upper pan boundary, ignores other pointers, stays open on a zoomed stage, and reclamps on resize', async () => {
+  await run('c2.image()')
+  await wait('document.querySelector("[role=dialog] img")?.naturalWidth > 0')
+  await run(
+    `(()=>{const img=document.querySelector('[role=dialog] img');const r=img.getBoundingClientRect();img.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));})()`
+  )
+  await run(
+    `(()=>{const img=document.querySelector('[role=dialog] img');img.setPointerCapture=()=>{};img.dispatchEvent(new PointerEvent('pointerdown',{pointerId:7,clientX:100,clientY:100,bubbles:true}));img.dispatchEvent(new PointerEvent('pointercancel',{pointerId:8,bubbles:true}));img.dispatchEvent(new PointerEvent('pointermove',{pointerId:7,clientX:-10000,clientY:-10000,bubbles:true}));})()`
+  )
+  await check(
+    `(()=>{const img=document.querySelector('[role=dialog] img');return img.style.transformOrigin===img.clientWidth+'px '+img.clientHeight+'px'})()`
+  )
+  await run('document.querySelector("[role=dialog] img").parentElement.click()')
+  await check('document.querySelector("[role=dialog]") !== null')
+  await run(
+    `(()=>{const img=document.querySelector('[role=dialog] img');img.dispatchEvent(new PointerEvent('pointercancel',{pointerId:7,bubbles:true}));img.style.width='120px';window.dispatchEvent(new Event('resize'));})()`
+  )
+  await check(
+    `(()=>{const img=document.querySelector('[role=dialog] img');const [x,y]=img.style.transformOrigin.split(' ').map(parseFloat);return x<=img.clientWidth && y<=img.clientHeight})()`
+  )
 })

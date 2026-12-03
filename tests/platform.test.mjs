@@ -8,6 +8,7 @@ const moduleMocks = new Set(
   [
     'src/platform/native.js',
     'src/platform/index.js',
+    'src/components/base/toastState.js',
     'src/components/search/searchPanelState.js',
     'src/components/settings/settingsDialogState.js',
     'src/components/sider/mobileSiderState.js',
@@ -111,4 +112,24 @@ test('Clicking a citation nested in a Markdown link opens only the citation sour
   span.parentElement = anchor
   runtime.click(span, trigger.props.onClick)
   assert.deepEqual([...runtime.state.openedUrls], [source.url])
+})
+
+test('Android root Back exits only within the two-second confirmation window', () => {
+  const originalNow = Date.now
+  let time = 100000
+  Date.now = () => time
+  try {
+    api.registerBackButton()
+    api.testRuntime.back()
+    assert.equal(api.testRuntime.state.exits, 0)
+    assert.equal(api.testRuntime.state.toasts.at(-1).key, 'exitConfirmToast')
+    time += 2001
+    api.testRuntime.back()
+    assert.equal(api.testRuntime.state.exits, 0)
+    time += 1000
+    api.testRuntime.back()
+    assert.equal(api.testRuntime.state.exits, 1)
+  } finally {
+    Date.now = originalNow
+  }
 })

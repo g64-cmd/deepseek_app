@@ -211,18 +211,30 @@ before(async () => {
     })
     .listen(0, '127.0.0.1')
   await new Promise((resolve) => server.once('listening', resolve))
+  let browserStderr = ''
+  let browserError = ''
   browser = spawn(
     chrome,
     [
       '--headless=new',
+      ...(process.env.CI || process.env.BROWSER_NO_SANDBOX === '1'
+        ? ['--no-sandbox', '--disable-dev-shm-usage']
+        : []),
       '--no-first-run',
       '--no-default-browser-check',
       '--remote-debugging-port=0',
       `--user-data-dir=${profile}`,
       'about:blank',
     ],
-    { windowsHide: true, stdio: 'ignore' }
+    { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }
   )
+  browser.stderr.setEncoding('utf8')
+  browser.stderr.on('data', (chunk) => {
+    browserStderr = (browserStderr + chunk).slice(-65536)
+  })
+  browser.on('error', (error) => {
+    browserError = error.message
+  })
   let port
   for (let i = 0; i < 200; i++) {
     try {
@@ -232,24 +244,33 @@ before(async () => {
       await sleep(50)
     }
   }
-  assert.ok(port, 'Browser did not expose CDP')
-  const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json()
-  cdp = await Cdp.connect(pages.find((page) => page.type === 'page').webSocketDebuggerUrl)
-  console.log('C3 browser:', JSON.stringify(await cdp.call('Browser.getVersion')))
-  await cdp.call('Network.enable')
-  await cdp.call('Page.enable')
-  await cdp.call('Network.setBlockedURLs', { urls: ['https://*', 'http://fixture.invalid/*'] })
-  await cdp.call('Emulation.setDeviceMetricsOverride', {
-    width: 1200,
-    height: 900,
-    deviceScaleFactor: 1,
-    mobile: false,
-  })
-  await cdp.call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}` })
-  await wait('window.c3 && document.querySelector("[data-app-ready=true]")')
-  await cdp.evaluate('c3.seed()')
-  await sleep(60)
-  await loadedStyles()
+  try {
+    assert.ok(port, 'Browser did not expose CDP')
+    const pages = await (
+      await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(10_000) })
+    ).json()
+    cdp = await Cdp.connect(pages.find((page) => page.type === 'page').webSocketDebuggerUrl)
+    console.log('C3 browser:', JSON.stringify(await cdp.call('Browser.getVersion')))
+    await cdp.call('Network.enable')
+    await cdp.call('Page.enable')
+    await cdp.call('Network.setBlockedURLs', { urls: ['https://*', 'http://fixture.invalid/*'] })
+    await cdp.call('Emulation.setDeviceMetricsOverride', {
+      width: 1200,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    })
+    await cdp.call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}` })
+    await wait('window.c3 && document.querySelector("[data-app-ready=true]")')
+    await cdp.evaluate('c3.seed()')
+    await sleep(60)
+    await loadedStyles()
+  } catch (error) {
+    throw new Error(
+      `Browser startup/CDP failed: ${error.message}\n${browserError}\n${browserStderr}`,
+      { cause: error }
+    )
+  }
 })
 
 beforeEach(async () => {
@@ -692,7 +713,7 @@ for (const [operation, completeScan] of [
       await key('Enter')
       await check(
         'document.querySelector("[data-history-search]").dataset.historyPhase',
-        'cancelled'
+        completeScan ? 'done' : 'cancelled'
       )
     }
     const beforeRelease = await cdp.evaluate(
@@ -721,7 +742,7 @@ for (const [operation, completeScan] of [
     if (operation === 'cancel')
       await check(
         'document.querySelector("[data-history-search]").dataset.historyPhase',
-        'cancelled'
+        completeScan ? 'done' : 'cancelled'
       )
     observations.push({
       type: 'cancel-database-open',

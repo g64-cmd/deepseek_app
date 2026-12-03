@@ -10,6 +10,6 @@ module.exports = {
     fixture.renderCalls.push({ id, code })
     if (fixture.renderGate) await fixture.renderGate
     if (fixture.failRenderFor.has(code)) throw new Error('Fixture mermaid failure')
-    return { svg: `<svg data-id="${id}">${code}</svg>` }
+    return { svg: `<svg viewBox="0 0 220 900" data-id="${id}">${code}</svg>` }
   },
 }

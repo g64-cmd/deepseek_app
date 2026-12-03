@@ -7,6 +7,9 @@
   "env": {
     "builtin": true
   },
+  "overrides": [
+    { "files": ["capacitor.config.ts"], "rules": { "import/no-default-export": "off" } }
+  ],
   "rules": {
     "constructor-super": "error",
     "for-direction": "error",
@@ -117,7 +120,7 @@
     "react/no-string-refs": "error",
     "react/no-unescaped-entities": "error",
     "react/no-unknown-property": "error",
-    "react/rules-of-hooks": "off",
+    "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error"
   }
 }

@@ -2,10 +2,19 @@ let slots = [],
   cursor = 0,
   effects = []
 const contextValues = new Map()
+let previousTree
+const reconcile = (node, previous) => {
+  if (Array.isArray(node)) return node.map((child, index) => reconcile(child, previous?.[index]))
+  if (!node || typeof node !== 'object' || node.type !== previous?.type) return node
+  const children = reconcile(node.props?.children, previous.props?.children)
+  previous.props = { ...node.props, children }
+  return previous
+}
 exports.hooks = {
   render(component, props) {
     cursor = 0
-    const tree = executeComponents(component(props))
+    const tree = reconcile(executeComponents(component(props)), previousTree)
+    previousTree = tree
     // 回调 ref 在效果前挂载，模拟宿主元素就绪的顺序
     attachRefs(tree)
     const pending = effects
@@ -18,6 +27,7 @@ exports.hooks = {
     slots = []
     cursor = 0
     effects = []
+    previousTree = undefined
   },
 }
 // 组件类型的节点按 React 语义就地执行（子组件 hooks 排在父组件之后）
@@ -27,7 +37,9 @@ const executeComponents = (node) => {
   if (typeof node.type === 'function') return executeComponents(node.type(node.props))
   const children = node.props?.children
   if (children !== undefined) {
-    node.props.children = Array.isArray(children) ? children.map(executeComponents) : executeComponents(children)
+    node.props.children = Array.isArray(children)
+      ? children.map(executeComponents)
+      : executeComponents(children)
   }
   return node
 }
@@ -94,6 +106,8 @@ const fixture = {
   loadCalls: [],
   highlightCalls: [],
   katexCalls: [],
+  katexLoads: 0,
+  cachedKatex: null,
   initCalls: [],
   renderCalls: [],
   renderGate: null,
@@ -105,6 +119,8 @@ const fixture = {
     this.loadCalls.length = 0
     this.highlightCalls.length = 0
     this.katexCalls.length = 0
+    this.katexLoads = 0
+    this.cachedKatex = null
     this.initCalls.length = 0
     this.renderCalls.length = 0
     this.renderGate = null
@@ -126,12 +142,17 @@ exports.loadHighlight = (lang) => {
 }
 
 // src/services/markdown/katex.js：输出须符合 MathFormula 的前后缀切片
-exports.ensureKatex = () => ({
-  renderToString(input, options) {
-    fixture.katexCalls.push(input)
-    if (options.displayMode) {
-      return `<span class="katex-display"><span class="katex">katex(${input})</span></span>`
-    }
-    return `<span class="katex">katex(${input})</span>`
-  },
-})
+exports.ensureKatex = () => {
+  fixture.katexLoads++
+  return (fixture.cachedKatex = {
+    renderToString(input, options) {
+      fixture.katexCalls.push(input)
+      if (input === 'invalid-final') throw Error('Invalid TeX')
+      if (options.displayMode) {
+        return `<span class="katex-display"><span class="katex">katex(${input})</span></span>`
+      }
+      return `<span class="katex">katex(${input})</span>`
+    },
+  })
+}
+exports.getLoadedKatex = () => fixture.cachedKatex

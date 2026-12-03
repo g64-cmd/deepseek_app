@@ -15,6 +15,7 @@ const runtime = {
   deferLoads: false,
   loads: [],
   renames: [],
+  fileLoads: [],
 }
 exports.runtime = runtime
 exports.loadSession = async (id) =>
@@ -56,7 +57,11 @@ runtime.commitNextSave = async () => {
   }
   await new Promise((resolve) => setImmediate(resolve))
 }
-exports.loadFile = async (id) => files.get(id)
+exports.loadFile = async (id) => {
+  runtime.fileLoads.push(id)
+  return files.get(id)
+}
+exports.hasFile = async (id) => files.has(id)
 exports.reportStorageError = (action) => (error) => {
   runtime.errors.push({ action, error })
 }

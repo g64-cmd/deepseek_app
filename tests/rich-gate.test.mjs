@@ -186,12 +186,20 @@ test('off-screen mermaid keeps source and mounts the diagram only after entering
 
   observer().fire(block)
   tree = renderGated(api.CodeBlock, props)
-  assert.ok(find(tree, (node) => node.props?.['data-rich-kind'] === 'mermaid'), 'diagram mounts')
+  assert.ok(
+    find(tree, (node) => node.props?.['data-rich-kind'] === 'mermaid'),
+    'diagram mounts'
+  )
   await settle()
   tree = renderGated(api.CodeBlock, props)
   const diagram = find(tree, (node) => node.props?.['data-rich-kind'] === 'mermaid')
   assert.equal(diagram.props['data-rich-ready'], 'true')
-  assert.match(diagram.props.dangerouslySetInnerHTML.__html, /flowchart TD/)
+  const frame = find(diagram, (node) => node.type === 'iframe')
+  assert.equal(frame.props.sandbox, '')
+  assert.equal(frame.props.style.maxWidth, '220px')
+  assert.equal(frame.props.style.aspectRatio, '220 / 900')
+  assert.match(frame.props.srcDoc, /default-src 'none'/)
+  assert.match(frame.props.srcDoc, /flowchart TD/)
 })
 
 test('off-screen display math keeps TeX source and renders KaTeX after entering', () => {
@@ -203,17 +211,58 @@ test('off-screen display math keeps TeX source and renders KaTeX after entering'
   assert.equal(math.props['data-rich-gated'], 'true')
   assert.equal(math.props.children, 'E = mc^2', 'TeX source stays readable')
   assert.deepEqual(api.fixture.katexCalls, [], 'no KaTeX layout off-screen')
+  assert.equal(api.fixture.katexLoads, 0, 'KaTeX assets stay unloaded off-screen')
 
   observer().fire(math)
+  tree = renderGated(api.MathBlock, props)
   tree = renderGated(api.MathBlock, props)
   assert.deepEqual(api.fixture.katexCalls, ['E = mc^2'])
   assert.ok(find(tree, (node) => node.props?.className?.includes?.('katex-display')))
 })
 
 test('streaming display math renders immediately', () => {
+  renderGated(api.MathBlock, { value: 'E = mc^2', loading: true })
   const tree = renderGated(api.MathBlock, { value: 'E = mc^2', loading: true })
   assert.deepEqual(api.fixture.katexCalls, ['E = mc^2'])
   assert.ok(find(tree, (node) => node.props?.className?.includes?.('katex-display')))
+})
+
+test('new formulas synchronously reuse cached KaTeX without a source-only first frame', () => {
+  api.fixture.cachedKatex = {
+    renderToString: () => '<span class="katex-display"><span class="katex">cached</span></span>',
+  }
+  const tree = renderGated(api.MathBlock, { value: 'cached', loading: true })
+  assert.equal(
+    find(tree, (node) => node.props?.['data-rich-kind'] === 'math').props['data-rich-ready'],
+    'true'
+  )
+  assert.equal(api.fixture.katexLoads, 0)
+  api.hooks.cleanup()
+  const props = { value: 'cached', loading: false }
+  renderGated(api.MathBlock, props)
+  const gated = renderGated(api.MathBlock, props)
+  const source = find(gated, (node) => node.props?.['data-rich-kind'] === 'math')
+  assert.equal(source.props['data-rich-gated'], 'true')
+  observer().fire(source)
+  const activated = renderGated(api.MathBlock, props)
+  assert.equal(
+    find(activated, (node) => node.props?.['data-rich-kind'] === 'math').props['data-rich-ready'],
+    'true',
+    'gate activation reuses the cache in the same render'
+  )
+  assert.equal(api.fixture.katexLoads, 0)
+})
+
+test('final invalid TeX shows the full source after a valid streaming prefix', () => {
+  const valid = { value: 'x^2', loading: true }
+  renderGated(api.MathBlock, valid)
+  renderGated(api.MathBlock, valid)
+  let tree = renderGated(api.MathBlock, { value: 'invalid-final', loading: true })
+  assert.ok(find(tree, (node) => node.props?.className?.includes?.('katex-display')))
+  tree = renderGated(api.MathBlock, { value: 'invalid-final', loading: false })
+  const fallback = find(tree, (node) => node.props?.['data-rich-kind'] === 'math')
+  assert.equal(fallback.props.children, 'invalid-final')
+  assert.equal(fallback.props['data-rich-ready'], 'error')
 })
 
 test('blocks outside a message list (no provider) render fully', () => {

@@ -76,7 +76,7 @@ PSS 使用 `dumpsys meminfo --local PID`，由系统本地收集，避免回调�
 
 渲染驱动结束并退出后，可以运行 `node scripts/perf/run-scale.mjs --output=tmp/c0/scale`，在同一独立测试包中测用量冷/热缓存、完整备份生成和原生缓存写入、覆盖恢复及原件哈希。它通过现有设置界面操作，不增加产品测试入口；备份阶段记录 Filesystem 调用时间，拦截 Share 请求以免启动接收应用，随后从原生缓存读回 ZIP，经 DOM File 输入进行恢复。此项不验证 SAF/分享接收应用。
 
-规模驱动每 2 秒采样应用与 WebView PSS，报告的最大值仅是采样观察值。两次采样之间可能有更高瞬时峰值，生成 ZIP 到首次 native mkdir 也只是 ZIP 完成时间的上界。恢复校验包含 1,006 会话、六份原件哈希和其他分支节点；低存储与失败恢复仍需专项场景。
+规模驱动每 2 秒采样应用与 WebView PSS，报告的最大值仅是采样观察值。两次采样之间可能有更高瞬时峰值，生成 ZIP 到首次 native mkdir 也只是 ZIP 完成时间的上界。恢复校验包含 1,007 会话、六份原件哈希和其他分支节点；低存储与失败恢复仍需专项场景。
 
 `node scripts/perf/analyze-trace.mjs 路径/render-trace.json` 汇总 trace 的最长事件及布局/绘制/GC。事件时长包含子事件且互相重叠，不能相加得 CPU 百分比，也不能据事件名称直接认定根因。
 

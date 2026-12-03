@@ -9,6 +9,7 @@ const globalKeys = [
   'window',
   'requestAnimationFrame',
   'cancelAnimationFrame',
+  'fetch',
 ]
 const globals = new Map(
   globalKeys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)])
@@ -193,3 +194,28 @@ for (const action of ['replace', 'delete']) {
     api.runtime.deferSaves = false
   })
 }
+
+test('stopping generation for a history import defers its final save until replacement settles', async () => {
+  const id = 'stream-import-guard'
+  reset(id, true)
+  api.runtime.manualRenames = false
+  api.setApiKey('fixture-stream')
+  globalThis.fetch = async () =>
+    new Response(new ReadableStream(), {
+      headers: { 'Content-Type': 'text/event-stream' },
+    })
+  api.setDraftText(id, 'fixture question')
+  assert.ok(api.sendMessage(id))
+  await tick()
+  assert.ok(api.useChatStore.getState().streaming[id])
+  const attempts = api.runtime.saveAttempts.length
+  await api.replaceHistory(async () => {
+    assert.equal(
+      api.runtime.saveAttempts.length,
+      attempts,
+      'stream finalization must not write during import'
+    )
+  })
+  assert.equal(api.runtime.saveAttempts.length, attempts)
+  assert.deepEqual(api.useChatStore.getState().sessions, [])
+})

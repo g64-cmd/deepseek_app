@@ -10,6 +10,7 @@ const state = {
   effects: [],
   openedUrls: [],
   exits: 0,
+  toasts: [],
 }
 
 class TestNode {
@@ -60,6 +61,7 @@ const jsx = attachRef
 const emptyComponent = () => null
 
 module.exports = {
+  showToast: (message) => state.toasts.push(message),
   App: {
     addListener(name, handler) {
       if (name !== 'backButton') throw new Error(`Unexpected plugin event: ${name}`)
@@ -124,6 +126,7 @@ module.exports = {
       state.search.entry = null
       state.openedUrls.length = 0
       state.exits = 0
+      state.toasts.length = 0
     },
     escape() {
       for (const { handler } of [...(listeners.get('keydown') ?? [])])

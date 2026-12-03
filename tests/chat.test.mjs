@@ -453,6 +453,168 @@ const unzip = async (blob) => {
   return contents
 }
 
+test('backup export disambiguates NFC path collisions and lazily loads originals after scanning sessions', async () => {
+  const first = session('collision-first'),
+    second = session('collision-second')
+  first.messages[0].files = [{ ...image, id: 'é', name: 'first.png' }]
+  second.messages[0].files = [{ ...image, id: 'e\u0301', name: 'second.png' }]
+  api.runtime.files.set('é', new Blob(['first']))
+  api.runtime.files.set('e\u0301', new Blob(['second']))
+  api.runtime.fileLoads.length = 0
+  async function* sessions() {
+    yield first
+    assert.equal(api.runtime.fileLoads.length, 0, 'metadata scan must not retain attachment Blobs')
+    yield second
+  }
+  const blob = await api.exportArchive(sessions(), { full: true })
+  const entries = await unzip(blob)
+  assert.equal(await entries.get('files/é').text(), 'first')
+  assert.equal(await entries.get('files/é_1').text(), 'second')
+  await api.importHistory(new File([blob], 'collision.zip'))
+  assert.equal(await api.runtime.files.get('é').text(), 'first')
+  assert.equal(await api.runtime.files.get('e\u0301').text(), 'second')
+})
+
+test('import rejects cross-session attachment ownership conflicts and mixing v3/v4 paths', async () => {
+  api.runtime.files.set(image.id, new Blob(['original']))
+  const blob = await api.exportArchive([session('conflict-a'), session('conflict-b')], {
+    full: true,
+  })
+  const entries = await unzip(blob)
+  const path = 'chat_sessions/conflict-b.json'
+  const data = JSON.parse(await entries.get(path).text())
+  data.messages[0].fragments.find((item) => item.type === 'FILE').files[0].id = 'another-owner'
+  entries.set(path, new Blob([JSON.stringify(data)]))
+  const modified = await api.writeArchive([...entries].map(([name, blob]) => ({ name, blob })))
+  await assert.rejects(
+    api.importHistory(new File([modified], 'conflict.zip')),
+    (error) => error.key === 'backupInvalidFiles'
+  )
+  const local = api.readSessionFile(data)
+  await assert.rejects(
+    async () => api.toLocalSession(local, 'legacy'),
+    (error) => error.key === 'backupInvalidFiles'
+  )
+})
+
+test('invalid app settings JSON is ignored but CRC corruption cannot be swallowed', async () => {
+  const entries = await unzip(await api.exportArchive([session('settings-json')], { full: true }))
+  entries.set('app_settings.json', new Blob(['{broken']))
+  const file = await api.writeArchive([...entries].map(([name, blob]) => ({ name, blob })))
+  const result = await api.importHistory(new File([file], 'settings.zip'))
+  assert.equal(result.count, 1)
+  assert.equal(result.restoredSettings, false)
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const name = new TextEncoder().encode('app_settings.json')
+  const offset = bytes.findIndex((_, i) => name.every((byte, n) => bytes[i + n] === byte))
+  bytes[offset + name.length] ^= 1
+  await assert.rejects(
+    api.importHistory(new File([bytes], 'crc.zip')),
+    (error) => error.key === 'backupIncomplete'
+  )
+  const settings = {
+    schema: 1,
+    exported_at: '2026-12-03T00:00:00.000Z',
+    settings: {
+      locale: 'en-US',
+      theme_preference: 'dark',
+      tts_voice: 'stella',
+      location: null,
+      thinking: false,
+      search: false,
+      sider_collapsed: false,
+      model: 'deepseek-flash',
+      thinking_effort: 'high',
+    },
+    drafts: {},
+  }
+  assert.ok(api.readAppSettings(settings))
+  assert.equal(api.readAppSettings({ ...settings, schema: 2 }), null)
+})
+
+test('unsafe attachment IDs are rejected and long reversed trees export without recursion', async () => {
+  for (const id of ['', '.', '..', 'a/b', 'a\\b', 'a\0b', '\ud800']) {
+    const bad = session('unsafe-id')
+    bad.messages[0].files = [{ ...image, id }]
+    await assert.rejects(api.exportArchive([bad]), (error) => error.key === 'backupInvalidFiles')
+  }
+  const long = session('long-tree')
+  long.messages = Array.from({ length: 20000 }, (_, n) => ({
+    ...(n % 2 ? long.messages[1] : long.messages[0]),
+    files: [],
+    id: String(n + 1),
+    parentId: n ? String(n) : null,
+    selectedChildId: n < 19999 ? String(n + 2) : undefined,
+  }))
+  long.rootMessageId = '1'
+  long.messages.reverse()
+  const data = api.toSessionFile(long, () => null)
+  assert.equal(data.messages.length, 20000)
+  assert.equal(data.messages.at(-1).parent_id, 19999)
+})
+
+test('full backup supports draft settings larger than one MiB with a STORE round trip', async () => {
+  const settings = {
+    schema: 1,
+    exported_at: '2026-12-03T00:00:00.000Z',
+    settings: {
+      locale: 'en-US',
+      theme_preference: 'dark',
+      tts_voice: 'stella',
+      location: null,
+      thinking: false,
+      search: false,
+      sider_collapsed: false,
+      model: 'deepseek-flash',
+      thinking_effort: 'high',
+    },
+    drafts: { large: 'draft'.repeat(400000) },
+  }
+  const blob = await api.exportArchive([session('large-settings')], {
+    full: true,
+    appSettings: settings,
+  })
+  const entries = await unzip(blob)
+  assert.ok(entries.get('app_settings.json').size > 1024 * 1024)
+  const result = await api.importHistory(new File([blob], 'large-settings.zip'))
+  assert.equal(result.restoredSettings, true)
+  assert.equal(api.getDraft('large').text.length, settings.drafts.large.length)
+})
+
+test('shared MIME metadata survives later empty references within and across sessions', async () => {
+  const first = session('mime-first'),
+    second = session('mime-second')
+  const file = { ...image, name: 'shared.pdf', isImage: false, mimeType: 'application/pdf' }
+  first.messages[0].files = [file]
+  first.messages.push({
+    ...first.messages[0],
+    id: 'mime-later-user',
+    files: [{ ...file, mimeType: '' }],
+  })
+  second.messages[0].files = [{ ...file, mimeType: '' }]
+  api.runtime.files.set(image.id, new Blob(['untyped']))
+  const data = api.toSessionFile(first, () => 'files/shared', true)
+  assert.equal(
+    api.toLocalSession(data, 'full').images.get('files/shared').mimeType,
+    'application/pdf'
+  )
+  const blob = await api.exportArchive([first, second], { full: true })
+  await api.importHistory(new File([blob], 'mime.zip'))
+  assert.equal(api.runtime.files.get(image.id).type, 'application/pdf')
+})
+
+test('an original deleted during export reports an export-specific localized error', async () => {
+  api.runtime.files.set(image.id, new Blob(['original']))
+  async function* input() {
+    yield session('removed-original')
+    api.runtime.files.delete(image.id)
+  }
+  await assert.rejects(
+    api.exportArchive(input(), { full: true }),
+    (error) => error.key === 'backupExportFileMissing'
+  )
+})
+
 test('full backup includes live draft text before its debounce timer has persisted it', async () => {
   resetEmpty()
   api.setDraftText(null, 'Latest unsent draft')

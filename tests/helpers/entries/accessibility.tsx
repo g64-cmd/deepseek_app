@@ -19,11 +19,15 @@ import {
 } from '../../../src/components/settings/settingsDialogState.js'
 import { openMobileSider } from '../../../src/components/sider/mobileSiderState.js'
 import { ImageViewer } from '../../../src/components/messages/ImageViewer.js'
+import { MermaidDiagram } from '../../../src/components/markdown/MermaidDiagram.js'
 import { CitationLink } from '../../../src/components/search/CitationLink.js'
 import { toggleSearchPanel } from '../../../src/components/search/searchPanelState.js'
 import { Button } from '../../../src/components/base/Button.js'
+import { Tooltip } from '../../../src/components/base/Tooltip.js'
+import { VoiceButton } from '../../../src/components/chatInput/VoiceButton.js'
+import { useUploads } from '../../../src/services/attachments.js'
 import { getDraft, setDraftText } from '../../../src/services/chat/drafts.js'
-import { useToast } from '../../../src/components/base/toastState.js'
+import { useToast, showToast } from '../../../src/components/base/toastState.js'
 import { exportFullBackup, exportHistory } from '../../../src/services/chat/backup.js'
 import '../../../src/app/theme.css'
 import '../../../src/app/global.css'
@@ -31,9 +35,14 @@ import '../../../src/app/global.css'
 setupTheme()
 let setLayers: (open: boolean) => void
 let setImage: (file: File | null) => void
+let setDiagram: (code: string) => void
+let resolveVerification: (() => void) | undefined
+let verificationSignal: AbortSignal | undefined
 const Fixture = () => {
   const [layers, showLayers] = useState(false)
   const [image, showImage] = useState<File | null>(null)
+  const [diagram, showDiagram] = useState('')
+  setDiagram = showDiagram
   const [nested, setNested] = useState(false)
   const [busy, setBusy] = useState(false)
   const [selected, setSelected] = useState('one')
@@ -93,6 +102,10 @@ const Fixture = () => {
           <button id="fixture-nested" onClick={() => setNested(true)}>
             Nested
           </button>
+          <Tooltip content="Keyboard help">
+            <button id="fixture-tooltip">Help</button>
+          </Tooltip>
+          <VoiceButton status="idle" disabled seconds={0} onClick={() => {}} />
           <input
             id="fixture-field"
             aria-label="Fixture field"
@@ -131,6 +144,7 @@ const Fixture = () => {
       {image ? (
         <ImageViewer source={image} name={image.name} onClose={() => showImage(null)} />
       ) : null}
+      {diagram ? <MermaidDiagram code={diagram} loading={false} /> : null}
     </>
   )
 }
@@ -162,6 +176,43 @@ const base = {
   ],
 }
 window.c2 = {
+  setLocale,
+  selectDocument() {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File(['document'], 'readable-document.txt', { type: 'text/plain' }))
+    const input = document.querySelector<HTMLInputElement>('main input[type=file]')!
+    input.files = transfer.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  },
+  failDraftImage() {
+    const id = getDraft(null).attachments.find((item) => item.isImage)!.id
+    useUploads.setState((state) => ({
+      tasks: {
+        ...state.tasks,
+        [id]: {
+          ...state.tasks[id],
+          status: 'error',
+          retryable: true,
+          error: { key: 'uploadFileStatusFailed' },
+        },
+      },
+    }))
+  },
+  diagram: (code: string) => setDiagram(code),
+  deferKeyVerification() {
+    useSettings.setState({ apiKey: null })
+    window.fetch = (_url, options) => {
+      verificationSignal = options?.signal
+      return new Promise((resolve) => {
+        resolveVerification = () => resolve(Response.json({ data: [] }))
+      })
+    }
+  },
+  keyVerificationState: () => ({
+    saved: useSettings.getState().apiKey !== null,
+    aborted: verificationSignal?.aborted,
+  }),
+  finishKeyVerification: () => resolveVerification?.(),
   historyIds: () => useChatStore.getState().sessions.map((session) => session.id),
   mockUploads(model = 'deepseek-v4-pro') {
     useSettings.setState({ apiKey: 'fixture-only', model })
@@ -249,6 +300,7 @@ window.c2 = {
     return sendMessage(newSession ? null : base.id)
   },
   closeTopModal,
+  showToast,
   openSettings,
   closeSettings,
   openMobileSider,

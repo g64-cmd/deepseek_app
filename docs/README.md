@@ -1,20 +1,20 @@
 # Android 项目资料
 
-日期：2026-11-17 ～ 2026-11-24（Asia/Shanghai）。建议先阅读[Android 初步改进方案](android-improvement-proposal.md)，再按需要查看实现依据和官方资料。
+日期：2026-11-17 ～ 2026-12-03（Asia/Shanghai）。建议先阅读[Android 初步改进方案](android-improvement-proposal.md)，再按需要查看实现依据和官方资料。
 
-| 文档 | 用途 |
-| --- | --- |
-| [初步改进方案](android-improvement-proposal.md) | 路线比较、建议架构、改进优先级、阶段验收与产品决策 |
-| [阶段 A 验证记录](android-phase-a-verification.md) | Capacitor 工程与四链路验证结果、环境限制、待办清单与实施决策 |
-| [阶段 B 验证记录](android-phase-b-verification.md) | 日常使用功能、上游 v0.1.3 整合、集中 review 修复矩阵及本地回归/构建结果 |
-| [阶段 B 性能报告](android-phase-b-perf.md) | 长会话基线与阶段 C 性能待办 |
-| [阶段 C 推进方案](android-phase-c-plan.md) | 当前源码研究、测量校准、富内容渲染、可访问性、历史检索与附件可靠性实施顺序 |
-| [C0 测量与基线](android-phase-c0-baseline.md) | 固定夹具、独立测试包、75 样本矩阵、trace、20 轮内存及大备份闭环与证据索引 |
-| [阶段 C 验证记录](android-phase-c-verification.md) | C1 性能复核、C2 可访问性、C3 历史检索/分支定位与规模/设备证据、C4 附件保护及未验项 |
-| [当前项目设计](project-design.md) | 现有源码架构、功能与数据流、协议、存储和 Android 差距 |
-| [DeepSeek API 本地资料入口](deepseek-api/README.md) | 完整文档范围、能力导航、更新和校验命令 |
-| [官方文档快照目录](deepseek-api/snapshot-2026-11-17/INDEX.md) | 中英文各 71 页的逐页离线入口（快照仅存本地，可重新生成） |
-| [第一阶段验证记录](phase-1-verification.md) | 抓取覆盖、哈希/链接校验结果与未做的运行时验收 |
+| 文档                                                          | 用途                                                                               |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [初步改进方案](android-improvement-proposal.md)               | 路线比较、建议架构、改进优先级、阶段验收与产品决策                                 |
+| [阶段 A 验证记录](android-phase-a-verification.md)            | Capacitor 工程与四链路验证结果、环境限制、待办清单与实施决策                       |
+| [阶段 B 验证记录](android-phase-b-verification.md)            | 日常使用功能、上游 v0.1.3 整合、集中 review 修复矩阵及本地回归/构建结果            |
+| [阶段 B 性能报告](android-phase-b-perf.md)                    | 长会话基线与阶段 C 性能待办                                                        |
+| [阶段 C 推进方案](android-phase-c-plan.md)                    | 当前源码研究、测量校准、富内容渲染、可访问性、历史检索与附件可靠性实施顺序         |
+| [C0 测量与基线](android-phase-c0-baseline.md)                 | 固定夹具、独立测试包、75 样本矩阵、trace、20 轮内存及大备份闭环与证据索引          |
+| [阶段 C 验证记录](android-phase-c-verification.md)            | C1 性能复核、C2 可访问性、C3 历史检索/分支定位与规模/设备证据、C4 附件保护及未验项 |
+| [v0.1.1 历史设计基线](project-design.md)                      | 2026-11-17 的源码与 Android 差距快照；当前实现与验收以阶段 A/B/C 记录为准          |
+| [DeepSeek API 本地资料入口](deepseek-api/README.md)           | 完整文档范围、能力导航、更新和校验命令                                             |
+| [官方文档快照目录](deepseek-api/snapshot-2026-11-17/INDEX.md) | 中英文各 71 页的逐页离线入口（快照仅存本地，可重新生成）                           |
+| [第一阶段验证记录](phase-1-verification.md)                   | 抓取覆盖、哈希/链接校验结果与未做的运行时验收                                      |
 
 阶段 A 与阶段 B 的已实施内容、历史模拟器证据及剩余真实使用/真机项分别见对应验证记录。2026-11-22 的上游整合、集中 review 修复及测试整理已获用户同意提交；本轮正式回归、类型、lint、Web 与 Android 调试构建通过，未进行新的设备或真实 API 验证。
 
@@ -30,4 +30,8 @@
 
 2026-11-24 补齐 C3-R01 的读库等待阶段 Cancel：统一主动取消扫描、打开请求与已提交定位，扫描先完成时仍可取消待打开请求。127 项常规、22 项 C3、17 项 C2 及复审原四条读库对照通过，见验证记录第 16 节；本批只构建常规 APK，未新增设备验收。
 
-当前提交映射：C2/C4 为 `973154e`，C3 为 `2efc4ab`。2026-11-24 按 Gemini 复审核实意见完成本地增量改进：空 MIME 图片添加拦截、明确省略后的文档计数、真实导入确认的取消初始焦点与异步检查后的焦点恢复，并统一 Web 草稿图片查看。当前常规 128/128、C2 22/22、C3 22/22，类型/lint、生产 Web 与常规 Android debug 构建通过，见阶段 C 验证记录第 17 节；本批待复审，未提交、未新增设备或真实 API 验收。
+当前提交映射：C2/C4 为 `973154e`，C3 为 `2efc4ab`。2026-11-24 按 Gemini 复审核实意见完成本地增量改进：空 MIME 图片添加拦截、明确省略后的文档计数、真实导入确认的取消初始焦点与异步检查后的焦点恢复，并统一 Web 草稿图片查看。当前常规 128/128、C2 22/22、C3 22/22，类型/lint、生产 Web 与常规 Android debug 构建通过，见阶段 C 验证记录第 17 节；该批已提交为 `941cfae`；未新增设备或真实 API 验收。
+
+2026-12-03 按 Batch 1 → 4 完成安全边界、原生凭据容错、移动交互、归档完整性及工程门禁整改；逐批结果、修改清单与未验边界见[阶段 C 验证记录第 18 节](android-phase-c-verification.md#18-全面代码审查整改2026-12-03)。整改与返工按安全/Android、UI/无障碍、归档/性能、测试/CI/文档四个主题提交；未推送。
+
+同日完成对抗复审返工：修复外链编码兼容、Mermaid 主题/换行/尺寸、附件热区、Tooltip、Toast 焦点循环、ZIP 双向限额与 MIME、协议及 CI 启动诊断等问题，详见[第 19 节](android-phase-c-verification.md#19-对抗复审返工2026-12-03)。常规 Node 161 项、C2 35 项、C3 22 项、Python 6 项及 Android 7 项 JVM 单测通过；真机和远端 CI 未执行。
