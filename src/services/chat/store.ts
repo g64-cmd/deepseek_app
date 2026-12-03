@@ -532,6 +532,7 @@ export const replaceHistory = async <T>(
     try {
       result = await write()
       summaries = await db.commitStaging()
+      historyEpoch += 1
     } catch (error) {
       await db.clearStaging().catch(db.reportStorageError('clear unfinished history replacement'))
       throw error
@@ -1393,7 +1394,7 @@ const prepareFiles = async (
   }
 
   const pending = new Map<string, FileAttachment>()
-  for (const [user] of getContextRounds(request.history).toReversed()) {
+  for (const [user] of [...getContextRounds(request.history)].reverse()) {
     for (const file of user.files) {
       if (!file.serverId && !serverIds.has(file.id) && !pending.has(file.id)) {
         pending.set(file.id, file)
@@ -1747,6 +1748,10 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         Object.entries(state.streaming).filter(([id]) => id !== sessionId)
       ),
     }))
-    persist(sessionId)
+    if (get().importingHistory) {
+      unsavedSessions.add(sessionId)
+    } else {
+      persist(sessionId)
+    }
   }
 }

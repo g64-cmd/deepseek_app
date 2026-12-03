@@ -3,6 +3,9 @@ export type Katex = typeof import('katex').default
 let katex: Katex | null = null
 let katexPromise: Promise<Katex> | null = null
 
+/** 仅读取缓存，不触发网络加载，供首次渲染同步使用。 */
+export const getLoadedKatex = () => katex
+
 /** 按需加载 KaTeX 及其样式、化学公式扩展；已加载时同步返回 */
 export const ensureKatex = (): Katex | Promise<Katex> => {
   if (katex !== null) {
@@ -12,6 +15,11 @@ export const ensureKatex = (): Katex | Promise<Katex> => {
     import('katex'),
     import('katex/contrib/mhchem'),
     import('katex/dist/katex.min.css'),
-  ]).then(([module]) => (katex = module.default))
+  ])
+    .then(([module]) => (katex = module.default))
+    .catch((error: unknown) => {
+      katexPromise = null
+      throw error
+    })
   return katexPromise
 }

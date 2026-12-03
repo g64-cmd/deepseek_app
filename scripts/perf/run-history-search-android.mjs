@@ -146,6 +146,9 @@ async function launch() {
       await wait('document.documentElement.lang === "zh-CN"')
       return
     } catch {
+      cdp?.close()
+      cdp = undefined
+      await adb('forward', '--remove', 'tcp:9224').catch(() => {})
       await sleep(300)
     }
   }

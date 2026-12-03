@@ -4,6 +4,28 @@ const READ_CHUNK_BYTES = 256 * 1024
 // 控制每轮同步解压的工作量；输出交给调用方保存后才继续读取。
 const INFLATE_CHUNK_BYTES = 8 * 1024
 
+const MiB = 1024 * 1024
+export const ARCHIVE_LIMITS = {
+  manifest: 64 * 1024,
+  settings: 32 * MiB,
+  json: 32 * MiB,
+  attachment: 100 * MiB,
+  total: 1024 * MiB,
+  ratio: 128,
+  entryGrace: 64 * 1024,
+  totalGrace: 4 * MiB,
+} as const
+
+/** 未识别的条目也受限，skipEntry 不能绕过解压预算。 */
+export const entrySizeLimit = (path: string) =>
+  path === 'manifest.json'
+    ? ARCHIVE_LIMITS.manifest
+    : path === 'app_settings.json'
+      ? ARCHIVE_LIMITS.settings
+      : path.startsWith('files/') || /^chat_sessions\/[^/]+_files\//.test(path)
+        ? ARCHIVE_LIMITS.attachment
+        : ARCHIVE_LIMITS.json
+
 /** ZIP 结构损坏或使用了不支持的特性 */
 export class ArchiveError extends Error {
   constructor() {
@@ -63,7 +85,12 @@ const decodePath = (bytes: Uint8Array, flags: number) => {
   if (!(flags & 0x800) && bytes.some((byte) => byte > 0x7f)) {
     invalid()
   }
-  const path = new TextDecoder('utf-8', { fatal: true }).decode(bytes).normalize('NFC')
+  let path: string
+  try {
+    path = new TextDecoder('utf-8', { fatal: true }).decode(bytes).normalize('NFC')
+  } catch {
+    return invalid()
+  }
   if (!path || path.includes('\\') || path.includes('\0') || /^[A-Za-z]:/.test(path)) {
     invalid()
   }
@@ -85,7 +112,9 @@ type Entry = {
   offset: number
 }
 
-const readDirectory = async (file: File): Promise<{ entries: Entry[]; offset: number }> => {
+const readDirectory = async (
+  file: File
+): Promise<{ entries: Entry[]; offset: number; deflateCompressed: number }> => {
   if (file.size < 22) {
     invalid()
   }
@@ -120,6 +149,8 @@ const readDirectory = async (file: File): Promise<{ entries: Entry[]; offset: nu
   const entries: Entry[] = []
   const paths = new Set<string>()
   let cursor = 0
+  let totalInflated = 0
+  let deflateCompressed = 0
   for (let index = 0; index < count; index++) {
     if (cursor + 46 > size) {
       invalid()
@@ -152,6 +183,21 @@ const readDirectory = async (file: File): Promise<{ entries: Entry[]; offset: nu
     }
     const name = await readBytes(file, offset + cursor + 46, nameLength)
     const path = decodePath(name, flags)
+    if (entrySize > entrySizeLimit(path)) {
+      invalid()
+    }
+    if (method === 8) {
+      totalInflated += entrySize
+      deflateCompressed += compressedSize
+      if (
+        (entrySize > 0 && compressedSize === 0) ||
+        compressedSize > entrySizeLimit(path) * 2 + ARCHIVE_LIMITS.entryGrace ||
+        entrySize > Math.max(ARCHIVE_LIMITS.entryGrace, compressedSize * ARCHIVE_LIMITS.ratio) ||
+        totalInflated > ARCHIVE_LIMITS.total
+      ) {
+        invalid()
+      }
+    }
     // 目录和同名文件也不能互相覆盖。
     const identity = path.endsWith('/') ? path.slice(0, -1) : path
     if (paths.has(identity) || (path.endsWith('/') && entrySize !== 0)) {
@@ -174,7 +220,12 @@ const readDirectory = async (file: File): Promise<{ entries: Entry[]; offset: nu
   if (cursor !== size) {
     invalid()
   }
-  return { entries: entries.sort((a, b) => a.offset - b.offset), offset }
+  if (
+    totalInflated > Math.max(ARCHIVE_LIMITS.totalGrace, deflateCompressed * ARCHIVE_LIMITS.ratio)
+  ) {
+    invalid()
+  }
+  return { entries: entries.sort((a, b) => a.offset - b.offset), offset, deflateCompressed }
 }
 
 const readEntryOffset = async (file: File, entry: Entry, boundary: number) => {
@@ -240,6 +291,7 @@ export type ArchiveEntry = {
  */
 export async function* readArchive(file: File): AsyncGenerator<ArchiveEntry> {
   const directory = await readDirectory(file)
+  let totalWritten = 0
   for (const [index, entry] of directory.entries.entries()) {
     const boundary = directory.entries[index + 1]?.offset ?? directory.offset
     const start = await readEntryOffset(file, entry, boundary)
@@ -253,7 +305,22 @@ export async function* readArchive(file: File): AsyncGenerator<ArchiveEntry> {
       const pending: Uint8Array[] = []
       const append = (chunk: Uint8Array) => {
         written += chunk.length
-        if (written > entry.size) {
+        if (entry.method === 8) {
+          totalWritten += chunk.length
+        }
+        if (
+          written > entry.size ||
+          written > entrySizeLimit(entry.path) ||
+          (entry.method === 8 &&
+            (totalWritten > ARCHIVE_LIMITS.total ||
+              totalWritten >
+                Math.max(
+                  ARCHIVE_LIMITS.totalGrace,
+                  directory.deflateCompressed * ARCHIVE_LIMITS.ratio
+                ) ||
+              written >
+                Math.max(ARCHIVE_LIMITS.entryGrace, entry.compressedSize * ARCHIVE_LIMITS.ratio)))
+        ) {
           invalid()
         }
         for (const byte of chunk) {
@@ -264,6 +331,13 @@ export async function* readArchive(file: File): AsyncGenerator<ArchiveEntry> {
         }
       }
       const inflate = entry.method === 8 ? new Inflate(append) : null
+      const push = (chunk: Uint8Array, final: boolean) => {
+        try {
+          inflate?.push(chunk, final)
+        } catch {
+          invalid()
+        }
+      }
       for (let offset = 0; offset < entry.compressedSize; offset += READ_CHUNK_BYTES) {
         const chunk = await readBytes(
           file,
@@ -277,13 +351,13 @@ export async function* readArchive(file: File): AsyncGenerator<ArchiveEntry> {
         }
         for (let cursor = 0; cursor < chunk.length; cursor += INFLATE_CHUNK_BYTES) {
           const end = Math.min(cursor + INFLATE_CHUNK_BYTES, chunk.length)
-          inflate.push(chunk.subarray(cursor, end), offset + end === entry.compressedSize)
+          push(chunk.subarray(cursor, end), offset + end === entry.compressedSize)
           // yield 暂停解压，等待调用方完成异步写入；不缓存整个条目。
           yield* pending.splice(0)
         }
       }
       if (inflate && entry.compressedSize === 0) {
-        inflate.push(new Uint8Array(), true)
+        push(new Uint8Array(), true)
         yield* pending.splice(0)
       }
       if (written !== entry.size || (crc ^ 0xffffffff) >>> 0 !== entry.crc) {

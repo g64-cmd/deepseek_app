@@ -12,7 +12,10 @@ const exec = promisify(execFile)
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const packageId = 'com.g64_cmd.whalechat.c0'
 const options = Object.fromEntries(
-  process.argv.slice(2).map((arg) => arg.replace(/^--/, '').split('='))
+  process.argv.slice(2).map((arg) => {
+    const [key, ...value] = arg.replace(/^--/, '').split('=')
+    return [key, value.join('=')]
+  })
 )
 const serial = options.serial ?? 'emulator-5554'
 const properties = await readFile(path.join(root, 'android/local.properties'), 'utf8').catch(
@@ -44,11 +47,7 @@ const pid = await adb('shell', 'pidof', packageId)
 if (!/^\d+$/.test(pid)) {
   throw new Error('Isolated C0 app is not running')
 }
-await adb('forward', `tcp:${port}`, `localabstract:webview_devtools_remote_${pid}`)
-const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(
-  (target) => target.type === 'page' && target.url.startsWith('https://localhost')
-)
-const client = await Cdp.connect(target.webSocketDebuggerUrl)
+let client
 const report = {
   schemaVersion: 1,
   startedAt: new Date().toISOString(),
@@ -127,6 +126,14 @@ async function observed(phase, expression) {
 }
 
 try {
+  await adb('forward', `tcp:${port}`, `localabstract:webview_devtools_remote_${pid}`)
+  const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(
+    (target) => target.type === 'page' && target.url.startsWith('https://localhost')
+  )
+  if (!target) {
+    throw new Error('C0 WebView target is unavailable')
+  }
+  client = await Cdp.connect(target.webSocketDebuggerUrl)
   const installedPath = (await adb('shell', 'pm', 'path', packageId))
     .split(/\r?\n/)
     .find((line) => line.endsWith('/base.apk'))
@@ -254,10 +261,13 @@ try {
   process.exitCode = 1
   log(`FAILED: ${error.message}`)
 } finally {
-  await client.evaluate('c0Scale.restoreBridge?.()').catch(() => {})
-  report.finishedAt = new Date().toISOString()
-  await save()
-  client.close()
-  await adb('forward', '--remove', `tcp:${port}`).catch(() => {})
+  try {
+    await client?.evaluate('c0Scale.restoreBridge?.()').catch(() => {})
+    report.finishedAt = new Date().toISOString()
+    await save()
+  } finally {
+    client?.close()
+    await adb('forward', '--remove', `tcp:${port}`).catch(() => {})
+  }
   log(`${report.status}: ${path.relative(root, output)}/results.json`)
 }

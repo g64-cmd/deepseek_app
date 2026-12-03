@@ -43,17 +43,19 @@ def main() -> None:
         file = (root / relative).resolve()
         if not file.is_relative_to(root) or not file.is_file():
             errors.append(f"Missing / unsafe file: {relative}")
-            return
+            return False
         if hashlib.sha256(file.read_bytes()).hexdigest() != expected_hash:
             errors.append(f"SHA-256 mismatch: {relative}")
+            return False
         verified.add(relative)
+        return True
 
     for entry in manifest["inventories"] + manifest["assets"]:
         check(entry["path"], entry["sha256"])
     seeds = set()
     for entry in manifest["inventories"]:
-        if entry["path"].endswith(".xml"):
-            seeds.update(node.text.rstrip("/") for node in ET.fromstring((root / entry["path"]).read_bytes()).findall(".//{*}loc"))
+        if entry["path"].endswith(".xml") and entry["path"] in verified:
+            seeds.update(node.text.strip().rstrip("/") for node in ET.fromstring((root / entry["path"]).read_bytes()).findall(".//{*}loc") if node.text and node.text.strip())
     pages = manifest["pages"]
     urls = {entry["url"].rstrip("/") for entry in pages}
     if len(urls) != len(pages) or len(pages) != manifest["page_count"]:
@@ -64,14 +66,17 @@ def main() -> None:
         if manifest[field]:
             errors.append(f"Nonempty {field}: {manifest[field]}")
     for entry in pages:
-        check(entry["source_path"], entry["sha256"])
+        source_valid = check(entry["source_path"], entry["sha256"])
         check(entry["path"], entry["local_sha256"])
-        if not (root / entry["source_path"]).read_text("utf-8").lstrip().startswith("# "):
+        if source_valid and not (root / entry["source_path"]).read_text("utf-8").lstrip().startswith("# "):
             errors.append(f"Not an official Markdown document: {entry['source_path']}")
     link_pattern = re.compile(r'\]\(([^\s)]+)(?:\s+"[^"]*")?\)|(?:src|href)=["\']([^"\']+)["\']')
     links_checked = 0
     for relative in ["INDEX.md"] + [entry["path"] for entry in pages]:
-        file = root / relative
+        file = (root / relative).resolve()
+        if not file.is_relative_to(root) or not file.is_file():
+            errors.append(f"Missing / unsafe link source: {relative}")
+            continue
         for match in link_pattern.finditer(without_code(file.read_text("utf-8"))):
             target = match[1] or match[2]
             parts = urllib.parse.urlsplit(target)

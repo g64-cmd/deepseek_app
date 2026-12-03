@@ -253,7 +253,7 @@ export const HistorySearch = () => {
           onClick={() => {
             scan.current?.abort()
             cancelNavigation()
-            setPhase('cancelled')
+            setPhase((current) => (current === 'searching' ? 'cancelled' : current))
           }}
         >
           {t('cancel')}

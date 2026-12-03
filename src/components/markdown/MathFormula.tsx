@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { ensureKatex, type Katex } from '../../services/markdown/katex.js'
+import { ensureKatex, getLoadedKatex, type Katex } from '../../services/markdown/katex.js'
 import { useRichGate } from '../messages/richGate.js'
 
 /** renderToString 外层包裹的标签，组件自己渲染外层，这里切掉 */
@@ -14,21 +14,43 @@ type MathHtmlResult = {
   pending?: boolean
 }
 
-const noop = () => {}
-
 /** KaTeX 渲染公式；出错时保留上次成功的结果（流式中公式未写完），没有则展示原文 */
-const useMathHtml = (input: string, isInline: boolean, enabled = true): MathHtmlResult => {
+const useMathHtml = (
+  input: string,
+  isInline: boolean,
+  enabled = true,
+  loading = false
+): MathHtmlResult => {
   const previousResultRef = useRef<MathHtmlResult | null>(null)
-  const katexRef = useRef(ensureKatex())
-  const [katex, setKatex] = useState<Katex | null>(
-    katexRef.current instanceof Promise ? null : katexRef.current
-  )
+  const cachedKatex = enabled ? getLoadedKatex() : null
+  const [loadedKatex, setKatex] = useState<Katex | null>(cachedKatex)
+  const katex = loadedKatex ?? cachedKatex
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
-    if (katexRef.current instanceof Promise) {
-      katexRef.current.then(setKatex, noop)
+    if (!enabled || katex) {
+      return
     }
-  }, [])
+    let cancelled = false
+    const accept = (loaded: Katex) => {
+      if (!cancelled) {
+        setKatex(loaded)
+      }
+    }
+    const loaded = ensureKatex()
+    if (!(loaded instanceof Promise)) {
+      accept(loaded)
+      return
+    }
+    loaded.then(accept).catch(() => {
+      if (!cancelled) {
+        setFailed(true)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [enabled, katex])
 
   return useMemo((): MathHtmlResult => {
     if (!enabled) {
@@ -36,20 +58,25 @@ const useMathHtml = (input: string, isInline: boolean, enabled = true): MathHtml
       return { html: input, renderMode: 'fallback', pending: true }
     }
     if (!katex) {
-      return { html: input, renderMode: 'fallback', pending: true }
+      return { html: input, renderMode: 'fallback', pending: !failed }
     }
     try {
       const [prefix, suffix] = KATEX_WRAPPER[isInline ? 'inline' : 'display']
       const html = katex
-        .renderToString(input, { throwOnError: true, strict: false, displayMode: !isInline })
+        .renderToString(input, {
+          throwOnError: true,
+          strict: false,
+          displayMode: !isInline,
+          maxSize: 10,
+        })
         .slice(prefix.length, -suffix.length)
       const result = { html, renderMode: 'katex' } as const
       previousResultRef.current = result
       return result
     } catch {
-      return previousResultRef.current ?? { html: input, renderMode: 'fallback' }
+      return (loading ? previousResultRef.current : null) ?? { html: input, renderMode: 'fallback' }
     }
-  }, [input, isInline, katex, enabled])
+  }, [input, isInline, katex, enabled, loading, failed])
 }
 
 /** 展示公式；已结束回答中屏外保留 TeX 原文，进入视口预取范围后再排版 */
@@ -61,7 +88,7 @@ export const MathBlock = memo(function MathBlock({
   loading?: boolean
 }) {
   const gate = useRichGate(!loading)
-  const { html, renderMode, pending } = useMathHtml(value, false, gate.active)
+  const { html, renderMode, pending } = useMathHtml(value, false, gate.active, loading)
   if (renderMode === 'fallback') {
     return (
       <p

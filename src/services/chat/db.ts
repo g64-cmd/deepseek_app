@@ -157,6 +157,10 @@ export const saveFiles = (files: StoredFile[]): Promise<void> => putFiles('files
 export const loadFile = async (id: string): Promise<Blob | undefined> =>
   (await (await getDB()).get('files', id))?.blob
 
+/** 备份先只查询键，写 ZIP 时才读取原件，避免所有 Blob 同时常驻内存。 */
+export const hasFile = async (id: string): Promise<boolean> =>
+  (await (await getDB()).getKey('files', id)) !== undefined
+
 /** 清空导入暂存：开始导入前清除上次中断（如关闭页面）遗留的数据，导入失败后清除本次写入。 */
 export const clearStaging = async (): Promise<void> => {
   const tx = (await getDB()).transaction(['sessionsStaging', 'filesStaging'], 'readwrite')
@@ -187,8 +191,8 @@ export const updateStagingFileTypes = async (types: ReadonlyMap<string, string>)
             continue
           }
           for (const file of message.files) {
-            const type = types.get(file.id) ?? ''
-            if (file.mimeType !== type) {
+            const type = types.get(file.id)
+            if (type !== undefined && (type || !file.mimeType) && file.mimeType !== type) {
               file.mimeType = type
               changed = true
             }

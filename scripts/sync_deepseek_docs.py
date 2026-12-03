@@ -23,6 +23,7 @@ from pathlib import Path
 
 HOST = "https://api-docs.deepseek.com"
 ROUTES = ("/api/", "/guides/", "/quick_start/", "/news/", "/updates")
+MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 
 
 def normalized(url: str) -> str:
@@ -37,16 +38,33 @@ def allowed_url(url: str) -> bool:
     ))
 
 
+class OfficialRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        if not allowed_url(newurl):
+            raise ValueError(f"Outside the official documentation host: {newurl}")
+        return super().redirect_request(request, fp, code, msg, headers, newurl)
+
+
 def fetch(url: str) -> tuple[bytes, dict]:
     if not allowed_url(url):
         raise ValueError(f"Outside the official documentation host: {url}")
     for attempt in range(3):
         try:
             request = urllib.request.Request(url, headers={"User-Agent": "deepseek-app-docs-archive/1.0"})
-            with urllib.request.urlopen(request, timeout=45) as response:
+            opener = urllib.request.build_opener(OfficialRedirectHandler())
+            with opener.open(request, timeout=45) as response:
                 if not allowed_url(response.url):
                     raise ValueError(f"Unexpected redirect: {response.url}")
-                body = response.read()
+                declared = response.headers.get("Content-Length")
+                try:
+                    declared_bytes = int(declared) if declared is not None else None
+                except ValueError:
+                    declared_bytes = None
+                if declared_bytes is not None and declared_bytes > MAX_RESPONSE_BYTES:
+                    raise ValueError("Documentation response exceeds size limit")
+                body = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(body) > MAX_RESPONSE_BYTES:
+                    raise ValueError("Documentation response exceeds size limit")
                 return body, {
                     "retrieved_at": datetime.now(timezone.utc).isoformat(),
                     "response_url": response.url,
@@ -57,6 +75,8 @@ def fetch(url: str) -> tuple[bytes, dict]:
                     "sha256": hashlib.sha256(body).hexdigest(),
                     "bytes": len(body),
                 }
+        except ValueError:
+            raise
         except Exception:
             if attempt == 2:
                 raise
@@ -127,7 +147,7 @@ def archive_page(url: str) -> tuple[dict, str, set[str]]:
     if text.lstrip().lower().startswith(("<!doctype", "<html")) or not text.lstrip().startswith("# "):
         raise ValueError(f"Markdown endpoint returned HTML / unexpected content: {markdown_url}")
     path = local_page(url)
-    entry = {"url": url, "markdown_url": markdown_url, "title": text.splitlines()[0][2:].strip(),
+    entry = {"url": url, "markdown_url": markdown_url, "title": text.lstrip().splitlines()[0][2:].strip(),
              "locale": "zh-cn" if urllib.parse.urlsplit(url).path.startswith("/zh-cn") else "en", "path": path,
              "source_path": path.replace("pages/", "source/", 1), "html_sha256": html_meta["sha256"],
              "html_response_url": html_meta["response_url"], **meta}
@@ -158,7 +178,7 @@ def main() -> None:
         write(root, inventory_path, body)
         item = {"url": HOST + route, "path": inventory_path, **meta}
         if route.endswith(".xml"):
-            urls = [normalized(node.text) for node in ET.fromstring(body).findall(".//{*}loc")]
+            urls = [normalized(node.text.strip()) for node in ET.fromstring(body).findall(".//{*}loc") if node.text and node.text.strip()]
             seeds.update(urls)
             item["page_count"] = len(urls)
         inventories.append(item)

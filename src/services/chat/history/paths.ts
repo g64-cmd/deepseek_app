@@ -5,6 +5,14 @@ export const USER_PATH = 'user.json'
 export const INDEX_PATH = 'chat_session_index.json'
 export const APP_SETTINGS_PATH = 'app_settings.json'
 
+export const isFileId = (id: string) =>
+  id.length > 0 &&
+  id !== '.' &&
+  id !== '..' &&
+  !/[/\\]/.test(id) &&
+  !id.includes('\0') &&
+  new TextDecoder().decode(new TextEncoder().encode(id)) === id
+
 export const sessionPath = (sessionId: string) => `chat_sessions/${sessionId}.json`
 
 /** 会话自己的图片目录，带结尾斜杠 */
@@ -14,13 +22,8 @@ export const sessionFilesDir = (sessionId: string) => `chat_sessions/${sessionId
 export const fullFilesDir = 'files/'
 
 /** 完整备份的附件条目：files/{file_id}；文件 ID 已排除路径分隔符（本地生成的 UUID） */
-export const fullFilePath = (fileId: string) => `${fullFilesDir}${safeName(fileId)}`.normalize('NFC')
-
-/** files/ 目录下的文件 ID；其他条目返回 null */
-export const parseFullFilePath = (path: string): string | null =>
-  path.startsWith(fullFilesDir) && path.length > fullFilesDir.length
-    ? path.slice(fullFilesDir.length)
-    : null
+export const fullFilePath = (fileId: string) =>
+  `${fullFilesDir}${safeName(fileId)}`.normalize('NFC')
 
 /** 会话 JSON 条目对应的会话 ID；其他条目返回 null */
 export const parseSessionPath = (path: string): string | null =>
@@ -28,7 +31,14 @@ export const parseSessionPath = (path: string): string | null =>
 
 /** 安全路径片段：路径分隔符映射为 _，空值、. 与 .. 映射为 unnamed */
 const safeName = (name: string) => {
-  const result = name.replace(/[/\\]/g, '_')
+  const result = [...name]
+    .map((character) => {
+      const code = character.codePointAt(0) ?? 0
+      return code === 0 || (code >= 0xd800 && code <= 0xdfff) || /[/\\]/.test(character)
+        ? '_'
+        : character
+    })
+    .join('')
   return result === '' || result === '.' || result === '..' ? 'unnamed' : result
 }
 

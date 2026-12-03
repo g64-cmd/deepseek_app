@@ -80,20 +80,23 @@
         `export function handler${i}_${line}(input: PipelineInput): PipelineOutput {\n` +
         `  const intermediate = transform(input, ${line});\n` +
         `  return validate(intermediate) ? intermediate : fallback(input, ${line});\n` +
-        `}`,
+        `}`
     ).join('\n')}\n\`\`\``
 
   const mathAnswer = (i) =>
     `第 ${i} 轮回答（公式密集）。\n\n${Array.from(
       { length: 8 },
-      (_, k) => `$$\nE_{${i},${k}} = \\sum_{n=1}^{\\infty} \\frac{(-1)^n x^{2n+k}}{(2n)!} = \\frac{\\pi^2}{6} - \\frac{1}{${k + 1}}\n$$`,
+      (_, k) =>
+        `$$\nE_{${i},${k}} = \\sum_{n=1}^{\\infty} \\frac{(-1)^n x^{2n+k}}{(2n)!} = \\frac{\\pi^2}{6} - \\frac{1}{${k + 1}}\n$$`
     ).join('\n\n')}`
 
   const mermaidAnswer = (i) =>
     `第 ${i} 轮回答（流程图）。\n\n\`\`\`mermaid\nflowchart TD\n${Array.from(
       { length: 30 },
-      (_, n) => `  N${n}["节点 ${n}：处理步骤与分支判断"]`,
-    ).join('\n')}\n${Array.from({ length: 29 }, (_, n) => `  N${n} --> N${n + 1}`).join('\n')}\n  N0 --> N29\n\`\`\``
+      (_, n) => `  N${n}["节点 ${n}：处理步骤与分支判断"]`
+    ).join(
+      '\n'
+    )}\n${Array.from({ length: 29 }, (_, n) => `  N${n} --> N${n + 1}`).join('\n')}\n  N0 --> N29\n\`\`\``
 
   const thinkingBlock = (i) => ({
     type: 'thinking',
@@ -137,7 +140,11 @@
     title: session.title,
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
-    fileIds: [...new Set(session.messages.flatMap((m) => (m.role === 'user' ? m.files.map((f) => f.id) : [])))],
+    fileIds: [
+      ...new Set(
+        session.messages.flatMap((m) => (m.role === 'user' ? m.files.map((f) => f.id) : []))
+      ),
+    ],
   })
 
   const buildSession = (id, title, messages) => ({
@@ -177,9 +184,7 @@
     for (let i = 0; i < 25; i++) {
       messages.push(userMsg(`${PREFIX}heavy-u${i}`, i))
       messages.push(
-        asstMsg(`${PREFIX}heavy-a${i}`, i, [
-          textBlock(i, i % 2 === 0 ? mermaidAnswer : mathAnswer),
-        ]),
+        asstMsg(`${PREFIX}heavy-a${i}`, i, [textBlock(i, i % 2 === 0 ? mermaidAnswer : mathAnswer)])
       )
     }
     return buildSession(`${PREFIX}session-heavy`, 'perf-重图表会话', messages)
@@ -200,7 +205,10 @@
         imageData.data[p + 3] = 255
       }
       ctx.putImageData(imageData, 0, 0)
-      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('toBlob failed'))), 'image/png')
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error('toBlob failed'))),
+        'image/png'
+      )
     })
 
   const buildImageSession = async () => {
@@ -210,14 +218,24 @@
       const blob = await makePng(2048)
       const id = `${PREFIX}img${i}`
       files.push({ id, blob })
-      attachments.push({ id, serverId: null, name: `perf-image-${i}.png`, size: blob.size, isImage: true, mimeType: 'image/png' })
+      attachments.push({
+        id,
+        serverId: null,
+        name: `perf-image-${i}.png`,
+        size: blob.size,
+        isImage: true,
+        mimeType: 'image/png',
+      })
     }
     const messages = []
     for (let i = 0; i < 5; i++) {
       messages.push(userMsg(`${PREFIX}img-u${i}`, i, [attachments[i]]))
       messages.push(asstMsg(`${PREFIX}img-a${i}`, i, [textBlock(i, textAnswer)]))
     }
-    return { session: buildSession(`${PREFIX}session-images`, 'perf-5 张大图会话', messages), files }
+    return {
+      session: buildSession(`${PREFIX}session-images`, 'perf-5 张大图会话', messages),
+      files,
+    }
   }
 
   /** 1000 个小会话：驱动侧栏列表长度。 */
@@ -227,7 +245,11 @@
         userMsg(`${PREFIX}list-${n}-u`, 0),
         asstMsg(`${PREFIX}list-${n}-a`, 1, [textBlock(n, textAnswer)]),
       ]
-      const session = buildSession(`${PREFIX}list-${n}`, `perf-列表会话 ${String(n).padStart(4, '0')}`, messages)
+      const session = buildSession(
+        `${PREFIX}list-${n}`,
+        `perf-列表会话 ${String(n).padStart(4, '0')}`,
+        messages
+      )
       session.createdAt = now - DAY - n * 60_000
       session.updatedAt = now - DAY - n * 60_000
       return session
@@ -289,7 +311,10 @@
       const out = {}
       for (const store of ['sessions', 'sessionSummaries', 'files']) {
         const all = await getAll(db, store)
-        out[store] = { total: all.length, perf: all.filter((v) => String(v.id).startsWith(PREFIX)).length }
+        out[store] = {
+          total: all.length,
+          perf: all.filter((v) => String(v.id).startsWith(PREFIX)).length,
+        }
       }
       db.close()
       return out
@@ -301,7 +326,7 @@
   /** 消息列表滚动层：页面里最大的可滚动元素。 */
   const findScrollEl = () => {
     const candidates = [...document.querySelectorAll('div')].filter(
-      (el) => el.scrollHeight > el.clientHeight + 200 && el.clientHeight > 200,
+      (el) => el.scrollHeight > el.clientHeight + 200 && el.clientHeight > 200
     )
     return candidates.sort((a, b) => b.clientHeight - a.clientHeight)[0] ?? null
   }
@@ -351,26 +376,16 @@
   const perfMeasure = {
     /** 点击侧栏标题包含 title 的会话，测量切换首帧与全量渲染完成。移动端先打开侧栏抽屉。 */
     async switchTo(title) {
-      // 会话项不是 button 而是 div 行：按叶子文本找标题，向上取第一层有行高的祖先作为点击目标
-      const findTarget = () => {
-        const leaves = [...document.querySelectorAll('div')].filter(
-          (el) => el.childElementCount === 0 && el.textContent.trim() === title,
-        )
-        for (const leaf of leaves) {
-          let el = leaf
-          for (let i = 0; i < 5 && el.parentElement; i++) {
-            el = el.parentElement
-            if (el.offsetHeight >= 28 && el.offsetWidth >= 80) {
-              return el
-            }
-          }
-        }
-        return null
-      }
+      const findTarget = () =>
+        [...document.querySelectorAll('[data-session-item]')].find(
+          (element) => element.textContent.trim() === title
+        ) ?? null
       let target = findTarget()
       if (!target) {
         document
-          .querySelector('button[aria-label*="sidebar" i], button[aria-label*="边栏"], button[aria-label*="侧栏"]')
+          .querySelector(
+            'button[aria-label*="sidebar" i], button[aria-label*="边栏"], button[aria-label*="侧栏"]'
+          )
           ?.click()
         await waitFor(700)
         target = findTarget()
@@ -397,7 +412,9 @@
         fullMs: Math.round(fullMs),
         domNodes,
         longtasks: longtasks.length,
-        maxLongtask: longtasks.length ? Math.round(Math.max(...longtasks.map((l) => l.duration))) : 0,
+        maxLongtask: longtasks.length
+          ? Math.round(Math.max(...longtasks.map((l) => l.duration)))
+          : 0,
       }
     },
 
@@ -431,27 +448,38 @@
         intervals.push(frames[i] - frames[i - 1])
       }
       intervals.sort((a, b) => a - b)
-      const fps = (xs) => (xs.length ? Math.round(1000 / xs[Math.floor(xs.length / 2)]) : 0)
+      const fpsAt = (percentile) => {
+        const interval =
+          intervals[Math.min(intervals.length - 1, Math.floor(intervals.length * percentile))]
+        return interval > 0 ? Math.round(1000 / interval) : 0
+      }
       return {
         scrolledMs: Math.round(performance.now() - t0),
         frames: frames.length,
-        fpsMedian: fps(intervals),
-        fpsP95: fps(intervals.slice(Math.floor(intervals.length * 0.95))),
+        fpsMedian: fpsAt(0.5),
+        fpsP95: fpsAt(0.95),
         reachedTop: el.scrollTop <= 0,
         longtasks: longtasks.length,
-        maxLongtask: longtasks.length ? Math.round(Math.max(...longtasks.map((l) => l.duration))) : 0,
+        maxLongtask: longtasks.length
+          ? Math.round(Math.max(...longtasks.map((l) => l.duration)))
+          : 0,
       }
     },
 
     heap() {
       const memory = performance.memory
       return memory
-        ? { usedMB: Math.round(memory.usedJSHeapSize / 1048576), totalMB: Math.round(memory.totalJSHeapSize / 1048576) }
+        ? {
+            usedMB: Math.round(memory.usedJSHeapSize / 1048576),
+            totalMB: Math.round(memory.totalJSHeapSize / 1048576),
+          }
         : { error: 'performance.memory unavailable' }
     },
   }
 
   window.perfSeed = perfSeed
   window.perfMeasure = perfMeasure
-  console.log('[perf] ready: perfSeed.inject() / cleanup() / stats(), perfMeasure.switchTo(title) / scrollPass() / heap()')
+  console.log(
+    '[perf] ready: perfSeed.inject() / cleanup() / stats(), perfMeasure.switchTo(title) / scrollPass() / heap()'
+  )
 })()

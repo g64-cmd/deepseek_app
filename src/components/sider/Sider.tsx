@@ -35,7 +35,9 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
     const refresh = () => {
       clearTimeout(timer)
       const time = Date.now()
-      setNow(time)
+      setNow((previous) =>
+        new Date(previous).toDateString() === new Date(time).toDateString() ? previous : time
+      )
       const midnight = new Date(time).setHours(24, 0, 0, 0)
       timer = setTimeout(refresh, midnight - time)
     }
@@ -101,7 +103,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
                     key={session.id}
                     session={session}
                     active={session.id === activeId}
-                    onDelete={() => setDeleting(session)}
+                    onDelete={setDeleting}
                   />
                 ))}
               </div>

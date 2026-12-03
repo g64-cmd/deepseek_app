@@ -240,7 +240,7 @@ const toAssistant = (message: ChatMessage): AssistantMessage => {
  * current_message_id 到根的路径为当前分支；其余节点默认选中 id 最大的子消息。
  */
 const buildTree = (file: SessionFile): Pick<Session, 'messages' | 'rootMessageId'> => {
-  const sorted = file.messages.toSorted((a, b) => a.id - b.id)
+  const sorted = [...file.messages].sort((a, b) => a.id - b.id)
   const byId = new Map<number, Message>()
   const messages = sorted.map((message) => {
     const { id, parent_id } = message
@@ -275,7 +275,7 @@ const buildTree = (file: SessionFile): Pick<Session, 'messages' | 'rootMessageId
 }
 
 /** 转换单个会话，并列出需要从 ZIP 读取的附件原件（v3 本会话图片 / v4 全部附件）。 */
-export const toLocalSession = (file: SessionFile): LocalSession => {
+export const toLocalSession = (file: SessionFile, kind: 'legacy' | 'full'): LocalSession => {
   const session: Session = {
     id: file.id,
     // 空标题按「新对话」显示，导出时还原为 null。
@@ -300,12 +300,17 @@ export const toLocalSession = (file: SessionFile): LocalSession => {
         // v3 只有图片有原件且必须在本会话目录下；v4 全部附件在 files/ 目录。
         // 同一条目不能对应不同文件。
         if (
-          (!full && (!entry.is_image || !path.startsWith(sessionFilesDir(file.id)))) ||
+          (kind === 'full'
+            ? !full
+            : full || !entry.is_image || !path.startsWith(sessionFilesDir(file.id))) ||
           (images.get(path) ?? { id: entry.id }).id !== entry.id
         ) {
           fail('backupInvalidFiles')
         }
-        images.set(path, { id: entry.id, mimeType: entry.mime_type ?? '' })
+        images.set(path, {
+          id: entry.id,
+          mimeType: images.get(path)?.mimeType || entry.mime_type || '',
+        })
       }
     }
   }

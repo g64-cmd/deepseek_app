@@ -94,7 +94,7 @@ export const ReplyArea = memo(function ReplyArea({
         </button>
       ) : null}
       {open || !title ? (
-        <div id={stepsId} className={styles.steps}>
+        <div id={stepsId}>
           {view.steps.map((step, index) => (
             <StepItem
               key={stepKey(step, index)}
@@ -201,12 +201,12 @@ const SearchRow = ({
   isLast: boolean
 }) => {
   const t = useTranslate()
-  const entry = useSearchPanel((state) => state.entry)
+  const panelEntry = `${message.id}-search-${step.key}`
+  const panelOpen = useSearchPanel((state) => state.entry === panelEntry)
   const wip = step.status === 'wip'
   const tick = useTicker(wip && step.queries.length > 1, 2000)
   const count = step.results.length
   const clickable = !wip && count > 0
-  const panelEntry = `${message.id}-search-${step.key}`
   const failed = step.status === 'failed'
   const interrupted = failed && !streaming && message.status === 'stopped'
 
@@ -253,12 +253,12 @@ const SearchRow = ({
     <div
       role={clickable ? 'button' : undefined}
       tabIndex={clickable ? 0 : undefined}
-      aria-expanded={clickable ? entry === panelEntry : undefined}
+      aria-expanded={clickable ? panelOpen : undefined}
       className={clsx(
         styles.row,
         !isLast && styles.withLine,
         clickable && styles.clickable,
-        entry === panelEntry && styles.active
+        panelOpen && styles.active
       )}
       onClick={clickable ? () => toggleSearchPanel(panelEntry, step.results) : undefined}
       onKeyDown={
@@ -303,8 +303,8 @@ const PageLink = ({ page, failedTip }: { page: PageItem; failedTip?: string }) =
       page.status === 'failed' || !page.url ? styles.pageFailed : styles.pageDone
     )}
   >
-    {page.status === 'failed' ? (
-      <Tooltip content={failedTip}>
+    {page.status === 'failed' || !page.url ? (
+      <Tooltip content={page.status === 'failed' ? failedTip : undefined}>
         <span className={styles.pageText}>{page.title}</span>
       </Tooltip>
     ) : (

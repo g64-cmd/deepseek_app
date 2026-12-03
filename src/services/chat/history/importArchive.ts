@@ -10,15 +10,11 @@ import {
   parseSessionPath,
   sessionFilesDir,
 } from './paths.js'
-import {
-  checkManifest,
-  readAppSettings,
-  readSessionFile,
-  readSessionIndex,
-} from './schema.js'
+import { checkManifest, readAppSettings, readSessionFile, readSessionIndex } from './schema.js'
 import { toLocalSession } from './toLocal.js'
 import {
   ArchiveError,
+  entrySizeLimit,
   isZipFile,
   readArchive,
   readEntry,
@@ -55,6 +51,9 @@ const imageType = (bytes: Uint8Array): string => {
 }
 
 const readJson = async (entry: ArchiveEntry): Promise<unknown> => {
+  if (entry.size > entrySizeLimit(entry.path)) {
+    throw new ArchiveError()
+  }
   const text = await (await readEntry(entry)).text()
   try {
     return JSON.parse(text)
@@ -107,6 +106,7 @@ export const importArchive = async (file: File): Promise<AppSettingsFile | null>
 
   const saveFile = async (entry: ArchiveEntry, id: string, mimeType: string) => {
     if (stored.has(id)) {
+      stored.set(id, stored.get(id) || mimeType)
       await skipEntry(entry)
       return
     }
@@ -129,29 +129,41 @@ export const importArchive = async (file: File): Promise<AppSettingsFile | null>
         // 账号信息（已脱敏）不导入；文件可能缺失。
         await skipEntry(entry)
       } else if (sessionId !== null && !index) {
-        const local = toLocalSession(readSessionFile(await readJson(entry)))
+        const local = toLocalSession(readSessionFile(await readJson(entry)), kind)
         if (local.session.id !== sessionId || imported.has(sessionId)) {
           fail('backupIncomplete')
         }
         imported.add(sessionId)
         currentSessionId = sessionId
         for (const [entryPath, info] of local.images) {
-          images.set(entryPath, info)
+          const existing = images.get(entryPath)
+          if (existing && existing.id !== info.id) {
+            fail('backupInvalidFiles')
+          }
+          images.set(entryPath, { ...info, mimeType: existing?.mimeType || info.mimeType })
         }
         await db.addStagingSession(local.session)
       } else if (path === INDEX_PATH && !index) {
         index = readSessionIndex(await readJson(entry))
-      } else if (path === APP_SETTINGS_PATH && index) {
+      } else if (path === APP_SETTINGS_PATH && index && kind === 'full') {
         // 仅完整备份携带；设置在会话替换成功后由调用方应用
-        settings = readAppSettings(await readJson(entry))
+        try {
+          settings = readAppSettings(await readJson(entry))
+        } catch (error) {
+          if (!(error instanceof BackupError && error.key === 'backupInvalidJson')) {
+            throw error
+          }
+          settings = null
+        }
       } else if (index && kind === 'full' && path.startsWith(fullFilesDir)) {
         // 没有被引用的条目不保存，引用了但缺失的附件只展示文件名。
         const info = images.get(path)
         await (info === undefined ? skipEntry(entry) : saveFile(entry, info.id, info.mimeType))
       } else if (
-        index
+        kind === 'legacy' &&
+        (index
           ? imported.has(/^chat_sessions\/([^/]+)_files\//.exec(path)?.[1] ?? '')
-          : currentSessionId && path.startsWith(sessionFilesDir(currentSessionId))
+          : currentSessionId && path.startsWith(sessionFilesDir(currentSessionId)))
       ) {
         const info = images.get(path)
         await (info === undefined ? skipEntry(entry) : saveFile(entry, info.id, info.mimeType))

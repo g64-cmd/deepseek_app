@@ -105,7 +105,7 @@ export const useRichGate = (gated: boolean) => {
   const searchTarget = useContext(RichSearchTargetContext)
   const controller = root?.controller ?? null
   const [entered, setEntered] = useState(false)
-  const elementRef = useRef<HTMLElement | null>(null)
+  const [element, setElement] = useState<HTMLElement | null>(null)
   // 流式期间已按完整形态渲染过的块，回答结束后不退回源码形态等待观察。
   const eagerRef = useRef(!gated)
   if (!gated) {
@@ -116,19 +116,15 @@ export const useRichGate = (gated: boolean) => {
     eagerRef.current = true
   }
   useEffect(() => {
-    if (!gated || entered) {
+    if (active) {
       return
     }
-    const element = elementRef.current
     if (!controller || !element) {
       return
     }
     return controller.watch(element, () => setEntered(true))
-  }, [gated, entered, controller, elementRef])
+  }, [active, controller, element])
   const activate = useCallback(() => setEntered(true), [])
   // 回调 ref：具体元素类型按逆变赋值，div/p 等宿主都能直接使用
-  const setElement = useCallback((element: HTMLElement | null) => {
-    elementRef.current = element
-  }, [])
   return { setElement, active, activate }
 }

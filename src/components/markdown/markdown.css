@@ -86,14 +86,14 @@
   margin-left: -3px;
   margin-right: -3px;
   &:hover,
-  :focus {
-    outline: none;
+  &:focus {
     text-decoration: underline var(--dsw-alias-brand-text);
   }
 }
 
 .ds-markdown a:not(.ds-a):focus-visible {
-  box-shadow: 0 0 0 2px var(--dsw-alias-brand-text);
+  outline: 2px solid var(--dsw-alias-brand-text);
+  outline-offset: 2px;
 }
 
 .ds-markdown li > ul,

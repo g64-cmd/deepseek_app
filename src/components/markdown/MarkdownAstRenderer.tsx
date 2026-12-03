@@ -23,7 +23,7 @@ const Html = memo(function Html({ value }: { value: string }) {
 const List = memo(function List({ node, loading }: { node: ListNode; loading: boolean }) {
   const ListTag = node.ordered ? 'ol' : 'ul'
   return (
-    <ListTag start={node.ordered ? node.start || undefined : undefined}>
+    <ListTag start={node.ordered ? (node.start ?? undefined) : undefined}>
       {node.children.map((child, index) => {
         // GFM: task item 的 checked 为 boolean；普通 listItem 为 null
         const checked = child.checked

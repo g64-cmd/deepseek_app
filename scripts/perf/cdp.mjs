@@ -5,6 +5,8 @@ export class Cdp {
     this.nextId = 0
     this.pending = new Map()
     this.listeners = new Map()
+    this.waiters = new Set()
+    this.closed = false
     socket.addEventListener('message', (event) => {
       const message = JSON.parse(event.data)
       if (message.id) {
@@ -26,22 +28,54 @@ export class Cdp {
       }
     })
     socket.addEventListener('close', () => {
+      this.closed = true
       for (const pending of this.pending.values()) {
         clearTimeout(pending.timer)
         pending.reject(new Error('CDP socket closed'))
       }
       this.pending.clear()
+      for (const reject of this.waiters) {
+        reject(new Error('CDP socket closed'))
+      }
+      this.waiters.clear()
     })
   }
-  static async connect(url) {
+  static async connect(url, timeoutMs = 30_000) {
     const socket = new WebSocket(url)
-    await new Promise((resolve, reject) => {
-      socket.addEventListener('open', resolve, { once: true })
-      socket.addEventListener('error', reject, { once: true })
-    })
+    try {
+      await new Promise((resolve, reject) => {
+        const cleanup = () => {
+          clearTimeout(timer)
+          socket.removeEventListener('open', opened)
+          socket.removeEventListener('error', failed)
+          socket.removeEventListener('close', failed)
+        }
+        const opened = () => {
+          cleanup()
+          resolve()
+        }
+        const failed = () => {
+          cleanup()
+          reject(new Error('CDP connection failed'))
+        }
+        const timer = setTimeout(() => {
+          cleanup()
+          reject(new Error('CDP connection timed out'))
+        }, timeoutMs)
+        socket.addEventListener('open', opened)
+        socket.addEventListener('error', failed)
+        socket.addEventListener('close', failed)
+      })
+    } catch (error) {
+      socket.close()
+      throw error
+    }
     return new Cdp(socket)
   }
   call(method, params = {}, timeoutMs = 240_000) {
+    if (this.closed) {
+      return Promise.reject(new Error('CDP connection closed'))
+    }
     const id = ++this.nextId
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -52,16 +86,31 @@ export class Cdp {
       this.socket.send(JSON.stringify({ id, method, params }))
     })
   }
-  once(method) {
-    return new Promise((resolve) => {
+  once(method, timeoutMs = 30_000) {
+    return new Promise((resolve, reject) => {
+      if (this.closed) {
+        reject(new Error('CDP socket closed'))
+        return
+      }
+      const cleanup = () => {
+        clearTimeout(timer)
+        this.listeners.get(method)?.delete(listener)
+        this.waiters.delete(fail)
+      }
+      const fail = (error) => {
+        cleanup()
+        reject(error)
+      }
       const listener = (params) => {
-        this.listeners.get(method).delete(listener)
+        cleanup()
         resolve(params)
       }
+      const timer = setTimeout(() => fail(new Error(`CDP event timeout: ${method}`)), timeoutMs)
       if (!this.listeners.has(method)) {
         this.listeners.set(method, new Set())
       }
       this.listeners.get(method).add(listener)
+      this.waiters.add(fail)
     })
   }
   async evaluate(expression) {

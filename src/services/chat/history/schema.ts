@@ -1,4 +1,5 @@
 import { BackupError, fail } from './errors.js'
+import { isFileId } from './paths.js'
 import {
   EXPORT_FORMAT_VERSION,
   FULL_FORMAT_VERSION,
@@ -72,8 +73,8 @@ const oneOf =
 const tipStyle = oneOf('INFO', 'WARNING', 'CAUTION')
 const searchStatus = oneOf('WIP', 'FINISHED', 'FAILED')
 const toolMetadata = (item: Record<string, unknown>) => ({
-  ...('stage_id' in item ? { stage_id: count(item.stage_id) } : {}),
-  ...('group_id' in item ? { group_id: count(item.group_id) } : {}),
+  ...(Object.hasOwn(item, 'stage_id') ? { stage_id: count(item.stage_id) } : {}),
+  ...(Object.hasOwn(item, 'group_id') ? { group_id: count(item.group_id) } : {}),
 })
 
 const searchResult: Read<SearchResult> = (value) => {
@@ -84,12 +85,15 @@ const searchResult: Read<SearchResult> = (value) => {
     snippet: string(item.snippet),
     published_at: nullable(time)(item.published_at),
     site_name: nullable(string)(item.site_name),
-    ...('site_icon' in item ? { site_icon: nullable(string)(item.site_icon) } : {}),
+    ...(Object.hasOwn(item, 'site_icon') ? { site_icon: nullable(string)(item.site_icon) } : {}),
   }
 }
 
 const fileEntry: Read<FileEntry> = (value) => {
   const item = record(value)
+  if (typeof item.id !== 'string' || !isFileId(item.id)) {
+    fail('backupInvalidFiles')
+  }
   return {
     id: string(item.id),
     file_name: string(item.file_name),
@@ -100,7 +104,7 @@ const fileEntry: Read<FileEntry> = (value) => {
     is_image: boolean(item.is_image),
     width: nullable(count)(item.width),
     height: nullable(count)(item.height),
-    ...('mime_type' in item ? { mime_type: nullable(string)(item.mime_type) } : {}),
+    ...(Object.hasOwn(item, 'mime_type') ? { mime_type: nullable(string)(item.mime_type) } : {}),
     // 未知值保留旧数据的缺省语义，不能用导入内容改变为任意上传用途。
     ...(item.purpose === null ||
     item.purpose === 'user_data' ||
@@ -119,7 +123,7 @@ const tokenUsage: Read<TokenUsageEntry> = (value) => {
     cache_creation_input_tokens: count(item.cache_creation_input_tokens),
     cache_read_input_tokens: count(item.cache_read_input_tokens),
     output_tokens: count(item.output_tokens),
-    ...('server_tool_use' in item
+    ...(Object.hasOwn(item, 'server_tool_use')
       ? {
           server_tool_use: (() => {
             const tool = record(item.server_tool_use)
@@ -162,7 +166,7 @@ const readFragment: Read<Fragment> = (value) => {
         type,
         queries: list(string)(item.queries),
         results: list(searchResult)(item.results),
-        ...('status' in item ? { status: searchStatus(item.status) } : {}),
+        ...(Object.hasOwn(item, 'status') ? { status: searchStatus(item.status) } : {}),
         ...toolMetadata(item),
       }
     case 'TOOL_OPEN':
@@ -171,8 +175,10 @@ const readFragment: Read<Fragment> = (value) => {
         status: searchStatus(item.status),
         url: nullable(string)(item.url),
         title: nullable(string)(item.title),
-        ...('snippet' in item ? { snippet: nullable(string)(item.snippet) } : {}),
-        ...('site_name' in item ? { site_name: nullable(string)(item.site_name) } : {}),
+        ...(Object.hasOwn(item, 'snippet') ? { snippet: nullable(string)(item.snippet) } : {}),
+        ...(Object.hasOwn(item, 'site_name')
+          ? { site_name: nullable(string)(item.site_name) }
+          : {}),
         published_at: nullable(time)(item.published_at),
         ...toolMetadata(item),
       }
@@ -180,7 +186,7 @@ const readFragment: Read<Fragment> = (value) => {
       return {
         type,
         status: oneOf('WIP', 'FINISHED', 'NO_RESULT', 'FAILED')(item.status),
-        ...('pattern' in item ? { pattern: string(item.pattern) } : {}),
+        ...(Object.hasOwn(item, 'pattern') ? { pattern: string(item.pattern) } : {}),
         ...toolMetadata(item),
       }
     case 'READ_LINK':
@@ -190,8 +196,8 @@ const readFragment: Read<Fragment> = (value) => {
           const entry = record(result)
           return {
             signature: string(entry.signature),
-            ...('url' in entry ? { url: string(entry.url) } : {}),
-            ...('title' in entry ? { title: nullable(string)(entry.title) } : {}),
+            ...(Object.hasOwn(entry, 'url') ? { url: string(entry.url) } : {}),
+            ...(Object.hasOwn(entry, 'title') ? { title: nullable(string)(entry.title) } : {}),
           }
         })(item.results),
       }
@@ -201,7 +207,9 @@ const readFragment: Read<Fragment> = (value) => {
       return {
         type,
         status: searchStatus(item.status),
-        ...('image_indexes' in item ? { image_indexes: list(count)(item.image_indexes) } : {}),
+        ...(Object.hasOwn(item, 'image_indexes')
+          ? { image_indexes: list(count)(item.image_indexes) }
+          : {}),
         ...toolMetadata(item),
         results: list((result) => {
           const entry = record(result)
@@ -252,16 +260,16 @@ const message: Read<ChatMessage> = (value) => {
     inserted_at: time(item.inserted_at),
     fragments: list(fragment)(item.fragments).filter((item): item is Fragment => item !== null),
     // 完整备份（v4）专有字段；官方 v3 产物没有这些字段
-    ...('model' in item ? { model: nullable(string)(item.model) } : {}),
-    ...('effort' in item ? { effort: nullable(string)(item.effort) } : {}),
-    ...('usage' in item ? { usage: nullable(tokenUsage)(item.usage) } : {}),
+    ...(Object.hasOwn(item, 'model') ? { model: nullable(string)(item.model) } : {}),
+    ...(Object.hasOwn(item, 'effort') ? { effort: nullable(string)(item.effort) } : {}),
+    ...(Object.hasOwn(item, 'usage') ? { usage: nullable(tokenUsage)(item.usage) } : {}),
   }
 }
 
 /** 会话 ID 用于拼接条目名，不能含路径分隔符 */
 const sessionId: Read<string> = (value) => {
   const id = string(value)
-  return id && !/[/\\]/.test(id) && id !== '.' && id !== '..' ? id : invalid()
+  return isFileId(id) ? id : invalid()
 }
 
 /**
@@ -291,6 +299,9 @@ export const checkManifest = (value: unknown): ArchiveKind => {
 export const readAppSettings = (value: unknown): AppSettingsFile | null => {
   try {
     const item = record(value)
+    if (item.schema !== 1) {
+      return null
+    }
     const settings = record(item.settings)
     return {
       schema: 1,

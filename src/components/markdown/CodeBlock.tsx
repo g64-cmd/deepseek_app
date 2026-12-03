@@ -1,5 +1,5 @@
 import { useTranslate } from '../../i18n/index.js'
-import { memo, useEffect, useMemo, useReducer, useState } from 'react'
+import { memo, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import Prism from 'prismjs'
 import {
   getHighlightLang,
@@ -27,6 +27,8 @@ const CodeInfoRow = ({
 }) => {
   const t = useTranslate()
   const [copied, setCopied] = useState(false)
+  const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timerRef.current), [])
   return (
     <div className={styles.container}>
       {onToggleDiagram ? (
@@ -60,7 +62,8 @@ const CodeInfoRow = ({
             return
           }
           setCopied(true)
-          setTimeout(() => setCopied(false), 1500)
+          clearTimeout(timerRef.current)
+          timerRef.current = setTimeout(() => setCopied(false), 1500)
         }}
       >
         {copied ? <IconCheckOutline16 /> : <IconCopyOutline16 />}
@@ -83,11 +86,12 @@ export const CodeBlock = memo(function CodeBlock({
   infostring: string
   loading?: boolean
 }) {
-  const isMermaid = infostring.toLowerCase() === 'mermaid'
+  const isMermaid = infostring.trim().toLowerCase() === 'mermaid'
   const [showDiagram, setShowDiagram] = useState(true)
   // 语言包注册在全局 Prism 上，每次渲染直接判断；加载完成后触发一次重渲染
   const rerender = useReducer((n: number) => n + 1, 0)[1]
-  const lang = getHighlightLang(infostring)
+  const diagram = isMermaid && showDiagram
+  const lang = diagram ? null : getHighlightLang(infostring)
   const loaded = lang !== null && isHighlightLoaded(lang)
   // 门控只针对有真实成本的形态：图表模式或真实高亮语言；纯文本无增强成本。
   const gateable = (isMermaid && showDiagram) || lang !== null
@@ -97,22 +101,24 @@ export const CodeBlock = memo(function CodeBlock({
       return
     }
     let unmounted = false
-    loadHighlight(lang).then(() => {
-      if (!unmounted) {
-        rerender()
-      }
-    })
+    loadHighlight(lang)
+      .then(() => {
+        if (!unmounted) {
+          rerender()
+        }
+      })
+      .catch(() => {})
     return () => {
       unmounted = true
     }
   }, [gate.active, lang, loaded, rerender])
   const renderedHtml = useMemo(() => {
-    if (!gate.active) {
+    if (!gate.active || diagram) {
       return null
     }
     const name = lang !== null && loaded ? lang : 'plaintext'
     return Prism.highlight(code, Prism.languages[name], name)
-  }, [gate.active, code, lang, loaded])
+  }, [gate.active, code, lang, loaded, diagram])
   return (
     <div
       ref={gate.setElement}

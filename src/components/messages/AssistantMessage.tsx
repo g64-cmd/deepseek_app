@@ -47,7 +47,8 @@ export const AssistantMessage = memo(function AssistantMessage({
 }) {
   const t = useTranslate()
   const view = useReplyView(message, streaming)
-  const panelEntry = useSearchPanel((state) => state.entry)
+  const summaryEntry = `${message.id}-summary`
+  const panelOpen = useSearchPanel((state) => state.entry === summaryEntry)
   const notice = streaming ? null : describeReply(message)
   // 安全拒绝：已下发的思考与正文按协议丢弃，只显示模板答复。
   const refused = message.stopReason === 'refusal'
@@ -57,7 +58,6 @@ export const AssistantMessage = memo(function AssistantMessage({
     .join('\n\n')
   const copyText = responseText || notice?.text
   const waiting = streaming && view.steps.length === 0 && !view.answer && !message.thinking
-  const summaryEntry = `${message.id}-summary`
   return (
     <div
       tabIndex={-1}
@@ -166,8 +166,8 @@ export const AssistantMessage = memo(function AssistantMessage({
       {!streaming && !refused && view.searchResults.length > 0 ? (
         <button
           type="button"
-          className={clsx(styles.summary, panelEntry === summaryEntry && styles.summaryActive)}
-          aria-expanded={panelEntry === summaryEntry}
+          className={clsx(styles.summary, panelOpen && styles.summaryActive)}
+          aria-expanded={panelOpen}
           onClick={() => toggleSearchPanel(summaryEntry, view.searchResults)}
         >
           <SiteThumbnails sources={view.searchResults} />

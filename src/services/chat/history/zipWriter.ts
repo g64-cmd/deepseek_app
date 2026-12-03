@@ -1,4 +1,5 @@
 import { Zip, ZipPassThrough } from 'fflate'
+import { entrySizeLimit } from './zipReader.js'
 
 // ZIP32 字段中的哨兵值表示需要 ZIP64；当前格式不支持 ZIP64。
 const ZIP64_SIZE = 0xffffffff
@@ -6,7 +7,7 @@ const ZIP64_COUNT = 0xffff
 
 export class ArchiveLimitError extends Error {
   constructor() {
-    super('History archive requires unsupported ZIP64 fields')
+    super('History archive exceeds supported size limits')
     this.name = 'ArchiveLimitError'
   }
 }
@@ -38,32 +39,27 @@ const entryName = (name: string) => {
   return { name: normalized, byteLength: bytes.length }
 }
 
-/** STORE 流式写入；成品必须能再次导入。 */
-export const writeArchive = async (entries: { name: string; blob: Blob }[]): Promise<Blob> => {
+export type ArchiveSource = { name: string } & ({ blob: Blob } | { load: () => Promise<Blob> })
+
+/** STORE 流式写入；附件按条目延迟读取，成品必须符合读取端的预算。 */
+export const writeArchive = async (entries: ArchiveSource[]): Promise<Blob> => {
   if (entries.length >= ZIP64_COUNT) {
     throw new ArchiveLimitError()
   }
   const names = new Set<string>()
   let dataSize = 0
   let directorySize = 0
-  const prepared = entries.map(({ name, blob }) => {
+  const prepared = entries.map((source) => {
+    const { name } = source
     const normalized = entryName(name)
     if (names.has(normalized.name)) {
       invalid()
     }
     names.add(normalized.name)
-    if (blob.size >= ZIP64_SIZE) {
-      throw new ArchiveLimitError()
-    }
-    dataSize += blob.size + 46 + normalized.byteLength
-    directorySize += 46 + normalized.byteLength
-    if (dataSize >= ZIP64_SIZE || directorySize >= ZIP64_SIZE) {
-      throw new ArchiveLimitError()
-    }
-    return { name: normalized.name, blob }
+    return { ...normalized, source }
   })
 
-  const expectedSize = dataSize + directorySize + 22
+  let expectedSize = 22
   const chunks: Blob[] = []
   let size = 0
   let completed = false
@@ -79,7 +75,19 @@ export const writeArchive = async (entries: { name: string; blob: Blob }[]): Pro
     completed = final
   })
   try {
-    for (const { name, blob } of prepared) {
+    for (const { name, byteLength, source } of prepared) {
+      const blob = 'blob' in source ? source.blob : await source.load()
+      dataSize += blob.size + 46 + byteLength
+      directorySize += 46 + byteLength
+      if (
+        blob.size >= ZIP64_SIZE ||
+        blob.size > entrySizeLimit(name) ||
+        dataSize >= ZIP64_SIZE ||
+        directorySize >= ZIP64_SIZE
+      ) {
+        throw new ArchiveLimitError()
+      }
+      expectedSize = dataSize + directorySize + 22
       const entry = new ZipPassThrough(name)
       entry.mtime = new Date(1980, 0, 1)
       zip.add(entry)
