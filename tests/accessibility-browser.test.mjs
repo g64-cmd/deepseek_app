@@ -83,6 +83,10 @@ const viewport = async (width = 1200, height = 900, mobile = false) => {
     deviceScaleFactor: 1,
     mobile,
   })
+  // 等媒体查询订阅与移动布局的副作用提交，再执行依赖新布局的操作。
+  await cdp.evaluate(
+    'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'
+  )
 }
 const click = async (selector, point) => {
   const target = await cdp.evaluate(`(()=>{
@@ -799,7 +803,9 @@ test('real Mermaid rendering is sandboxed, keeps its aspect ratio and cannot loa
 
 test('Tab remains trapped in the mobile drawer when its nonmodal history search is on top', async () => {
   await viewport(390, 844, true)
-  await run('c2.openMobileSider()')
+  await wait('document.querySelector("[data-open-sidebar]")')
+  await activate('[data-open-sidebar]')
+  await wait('document.querySelector("[role=dialog] [data-open-history-search]")')
   await activate('[role=dialog] [data-open-history-search]')
   await wait('document.querySelector("[data-history-search]")')
   for (let index = 0; index < 18; index++) {
