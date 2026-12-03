@@ -24,6 +24,16 @@ const TILT_DB_PER_OCTAVE = 4
 export const Spectrum = ({ getAnalyser }: { getAnalyser: () => AnalyserNode | null }) => {
   const rootRef = useRef<HTMLDivElement>(null)
   const [count, setCount] = useState(0)
+  const [reducedMotion, setReducedMotion] = useState(
+    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => setReducedMotion(media.matches)
+    media.addEventListener('change', update)
+    update()
+    return () => media.removeEventListener('change', update)
+  }, [])
 
   // 按容器宽度决定柱数
   useEffect(() => {
@@ -41,7 +51,12 @@ export const Spectrum = ({ getAnalyser }: { getAnalyser: () => AnalyserNode | nu
 
   useEffect(() => {
     const root = rootRef.current
-    if (!root || count < 1) {
+    if (!root || count < 1 || reducedMotion) {
+      if (root && reducedMotion) {
+        for (const bar of Array.from(root.children) as HTMLElement[]) {
+          bar.style.transform = 'scaleY(1)'
+        }
+      }
       return
     }
     const bars = Array.from(root.children) as HTMLElement[]
@@ -104,7 +119,7 @@ export const Spectrum = ({ getAnalyser }: { getAnalyser: () => AnalyserNode | nu
 
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
-  }, [count, getAnalyser])
+  }, [count, getAnalyser, reducedMotion])
 
   return (
     <div ref={rootRef} className={styles.spectrum} aria-hidden>

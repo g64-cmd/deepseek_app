@@ -48,7 +48,7 @@
   height: 64px;
   border-radius: 16px;
   border: 1px solid var(--dsw-alias-border-l2);
-  overflow: hidden;
+  overflow: visible;
   background-color: var(--dsw-alias-bg-skeleton);
 
   img {
@@ -56,9 +56,11 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    border-radius: inherit;
   }
 
-  &:hover .remove {
+  &:hover .remove,
+  &:focus-within .remove {
     opacity: 1;
   }
 }
@@ -71,12 +73,15 @@
   padding: 0;
   background: transparent;
   cursor: pointer;
+  border-radius: inherit;
+  overflow: hidden;
 }
 
 .uploading {
   position: absolute;
   inset: 0;
   background-color: rgba(0, 0, 0, 0.3);
+  border-radius: inherit;
 
   &::after {
     content: '';
@@ -116,6 +121,7 @@
   cursor: pointer;
   color: var(--dsw-static-neutral-bluish-00);
   background-color: rgba(0, 0, 0, 0.48);
+  border-radius: inherit;
 
   svg {
     width: 18px;
@@ -169,7 +175,7 @@
 /* 不可重试时删除按钮常显，提示需要先删除 */
 .invalidRemove {
   opacity: 1;
-  color: var(--dsw-alias-label-primary-foreground);
+  color: var(--dsw-alias-state-error-foreground);
   background-color: var(--dsw-alias-state-error-primary);
 }
 
@@ -343,6 +349,7 @@
 
 /* 当前模型不支持图片输入时，草稿图片下方的警示行 */
 .modelWarning {
+  padding: 0 12px;
   display: flex;
   align-items: flex-start;
   gap: 6px;
@@ -377,7 +384,7 @@
 }
 
 .documentDialog {
-  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
 
   > :last-child {
     flex-wrap: wrap;
@@ -387,4 +394,57 @@
 .documentMain {
   min-height: 0;
   overflow-y: auto;
+}
+
+@media (hover: none) {
+  .remove {
+    opacity: 1;
+  }
+}
+.remove:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--dsw-alias-brand-text);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .attachment {
+    margin-right: 44px;
+  }
+  .remove {
+    top: 10px;
+    right: -44px;
+    width: 44px;
+    height: 44px;
+    background: transparent;
+    isolation: isolate;
+    &::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--dsw-alias-button-contrast-fill);
+    }
+  }
+  .invalidRemove::before {
+    background: var(--dsw-alias-state-error-primary);
+  }
+}
+
+@media (pointer: coarse) and (max-width: 440px) {
+  .functionRow {
+    flex-wrap: wrap;
+  }
+  .toggles {
+    flex-basis: 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .sendButton,
+  .toggle {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

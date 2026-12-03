@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslate } from '../../i18n/index.js'
 import { MAX_COUNT, MAX_SIZE_MB } from '../../services/attachments.js'
+import { openModals } from '../base/modalStack.js'
 import styles from './DragMask.module.css'
 
 const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false
@@ -17,7 +18,12 @@ export const useFileDrop = (onDrop: (files: File[]) => void) => {
     // dragenter / dragleave 会在子元素间反复触发，用计数判断是否真正离开页面
     let depth = 0
     const enter = (event: DragEvent) => {
-      if (hasFiles(event)) {
+      if (openModals.some((layer) => layer.modal)) {
+        depth = 0
+        setDragging(false)
+        return
+      }
+      if (hasFiles(event) && !openModals.some((layer) => layer.modal)) {
         depth++
         setDragging(true)
       }
@@ -31,6 +37,10 @@ export const useFileDrop = (onDrop: (files: File[]) => void) => {
     const over = (event: DragEvent) => {
       if (hasFiles(event)) {
         event.preventDefault()
+        if (openModals.some((layer) => layer.modal)) {
+          depth = 0
+          setDragging(false)
+        }
       }
     }
     const drop = (event: DragEvent) => {
@@ -40,6 +50,9 @@ export const useFileDrop = (onDrop: (files: File[]) => void) => {
       event.preventDefault()
       depth = 0
       setDragging(false)
+      if (openModals.some((layer) => layer.modal)) {
+        return
+      }
       onDropRef.current(Array.from(event.dataTransfer?.files ?? []))
     }
     document.addEventListener('dragenter', enter)

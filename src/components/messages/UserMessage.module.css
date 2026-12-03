@@ -102,3 +102,16 @@
   gap: 8px;
   margin: 6px 10px 10px;
 }
+
+@media (hover: none) {
+  .actions {
+    opacity: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .bottom {
+    height: auto;
+    min-height: 44px;
+  }
+}

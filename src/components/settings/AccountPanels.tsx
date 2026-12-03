@@ -2,12 +2,8 @@ import { useEffect, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { useSettings } from '../../services/settings.js'
 import { ensureBalance, refreshBalance, useBalance } from '../../services/balance.js'
-import {
-  estimateCostRange,
-  getUsageSummary,
-  type UsageSummary,
-} from '../../services/usage.js'
-import { MODEL_METAS } from '../../services/models.js'
+import { estimateCostRange, getUsageSummary, type UsageSummary } from '../../services/usage.js'
+import { getModelMeta } from '../../services/models.js'
 import { openSettings } from './settingsDialogState.js'
 import { Button } from '../base/Button.js'
 import styles from './Settings.module.css'
@@ -17,7 +13,7 @@ import styles from './Settings.module.css'
  * 金额均为展示用途：余额直接展示服务端字符串，用量金额是按公开单价的估算。
  */
 
-const formatTokens = (value: number) => value.toLocaleString()
+const formatTokens = (value: number, locale: string) => value.toLocaleString(locale)
 
 const formatRange = (range: { min: number; max: number }) => {
   const fmt = (value: number) =>
@@ -27,6 +23,7 @@ const formatRange = (range: { min: number; max: number }) => {
 
 export const BalancePanel = () => {
   const t = useTranslate()
+  const locale = useSettings((state) => state.locale)
   const apiKey = useSettings((state) => state.apiKey)
   const data = useBalance((state) => state.data)
   const fetchedAt = useBalance((state) => state.fetchedAt)
@@ -100,9 +97,11 @@ export const BalancePanel = () => {
         </div>
       ))}
       {fetchedAt ? (
-        <div className={styles.accountNote}>{t('accountBalanceUpdatedAt', {
-          time: new Date(fetchedAt).toLocaleString(),
-        })}</div>
+        <div className={styles.accountNote}>
+          {t('accountBalanceUpdatedAt', {
+            time: new Date(fetchedAt).toLocaleString(locale),
+          })}
+        </div>
       ) : null}
     </div>
   )
@@ -110,6 +109,7 @@ export const BalancePanel = () => {
 
 export const UsagePanel = () => {
   const t = useTranslate()
+  const locale = useSettings((state) => state.locale)
   const [state, setState] = useState<{ loading: boolean; summary: UsageSummary | null }>({
     loading: true,
     summary: null,
@@ -147,20 +147,20 @@ export const UsagePanel = () => {
           {Object.entries(summary.models).map(([id, usage]) =>
             usage ? (
               <div key={id} className={styles.accountGroup}>
-                <div className={styles.accountGroupTitle}>
-                  {MODEL_METAS[id as keyof typeof MODEL_METAS]?.shortName ?? id}
-                </div>
+                <div className={styles.accountGroupTitle}>{getModelMeta(id)?.shortName ?? id}</div>
                 <div className={styles.accountRow}>
                   <span>{t('accountUsageInputCacheMiss')}</span>
-                  <span className={styles.accountValue}>{formatTokens(usage.input)}</span>
+                  <span className={styles.accountValue}>{formatTokens(usage.input, locale)}</span>
                 </div>
                 <div className={styles.accountRow}>
                   <span>{t('accountUsageInputCacheRead')}</span>
-                  <span className={styles.accountValue}>{formatTokens(usage.cacheRead)}</span>
+                  <span className={styles.accountValue}>
+                    {formatTokens(usage.cacheRead, locale)}
+                  </span>
                 </div>
                 <div className={styles.accountRow}>
                   <span>{t('accountUsageOutput')}</span>
-                  <span className={styles.accountValue}>{formatTokens(usage.output)}</span>
+                  <span className={styles.accountValue}>{formatTokens(usage.output, locale)}</span>
                 </div>
               </div>
             ) : null
@@ -169,15 +169,13 @@ export const UsagePanel = () => {
             <div className={styles.accountRow}>
               <span>{t('accountUsageSearch')}</span>
               <span className={styles.accountValue}>
-                {formatTokens(summary.webSearchRequests + summary.toolSearch)}
+                {formatTokens(summary.webSearchRequests + summary.toolSearch, locale)}
               </span>
             </div>
           ) : null}
           <div className={styles.accountRow}>
             <span>{t('accountUsageEstimatedCost')}</span>
-            <span className={styles.accountValue}>
-              ¥ {formatRange(estimateCostRange(summary))}
-            </span>
+            <span className={styles.accountValue}>¥ {formatRange(estimateCostRange(summary))}</span>
           </div>
           <div className={styles.accountNote}>{t('accountUsageEstimateNote')}</div>
         </>

@@ -2,7 +2,7 @@
   --modal-header-gap: 7px;
   width: 760px;
   height: 500px;
-  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   padding: 19px 24px 22px;
 }
 
@@ -42,7 +42,6 @@
   text-align: left;
   cursor: pointer;
   user-select: none;
-  outline: none;
   transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out);
 
   svg {
@@ -55,7 +54,8 @@
   }
 
   &:focus-visible {
-    box-shadow: 0 0 0 2px var(--dsw-alias-button-primary-fill);
+    outline: 2px solid var(--dsw-alias-brand-text);
+    outline-offset: 2px;
   }
 }
 
@@ -182,7 +182,6 @@
   white-space: normal;
   cursor: pointer;
   user-select: none;
-  outline: none;
   transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out);
 
   &:hover,
@@ -191,7 +190,8 @@
   }
 
   &:focus-within {
-    box-shadow: 0 0 0 2px var(--dsw-alias-button-primary-fill);
+    outline: 2px solid var(--dsw-alias-brand-text);
+    outline-offset: 2px;
   }
 }
 
@@ -248,6 +248,10 @@
 
   &:focus-within {
     border-color: var(--dsw-alias-brand-primary);
+  }
+  &:has(input:focus-visible) {
+    outline: 2px solid var(--dsw-alias-brand-text);
+    outline-offset: 2px;
   }
 
   input {

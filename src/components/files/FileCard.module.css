@@ -19,7 +19,8 @@
     inset: 0;
   }
 
-  &:hover .remove {
+  &:hover .remove,
+  &:focus-within .remove {
     opacity: 1;
   }
 }
@@ -132,6 +133,41 @@
 
 .invalidRemove {
   opacity: 1;
-  color: var(--dsw-alias-label-primary-foreground);
+  color: var(--dsw-alias-state-error-foreground);
   background-color: var(--dsw-alias-state-error-primary);
+}
+
+@media (hover: none) {
+  .remove {
+    opacity: 1;
+  }
+}
+.remove:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--dsw-alias-brand-text);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .editable {
+    padding-right: 56px;
+  }
+  .remove {
+    top: 10px;
+    width: 44px;
+    height: 44px;
+    background: transparent;
+    isolation: isolate;
+    &::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--dsw-alias-button-contrast-fill);
+    }
+  }
+  .invalidRemove::before {
+    background: var(--dsw-alias-state-error-primary);
+  }
 }

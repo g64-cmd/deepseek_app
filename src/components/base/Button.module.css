@@ -15,13 +15,13 @@
   cursor: pointer;
   white-space: nowrap;
   user-select: none;
-  outline: none;
   transition:
     background-color var(--ds-transition-duration) var(--ds-ease-in-out),
     opacity var(--ds-transition-duration) var(--ds-ease-in-out);
 
   &:focus-visible {
-    box-shadow: 0 0 0 2px var(--dsw-alias-button-primary-fill);
+    outline: 2px solid var(--dsw-alias-brand-text);
+    outline-offset: 2px;
   }
 
   &:disabled {
@@ -80,7 +80,7 @@
 }
 
 .danger {
-  color: var(--dsw-static-neutral-bluish-00);
+  color: var(--dsw-alias-state-error-foreground);
   background-color: var(--dsw-alias-state-error-primary);
 
   &:hover:not(:disabled) {
@@ -99,6 +99,7 @@
   }
 
   &:focus-visible {
-    box-shadow: 0 0 0 2px var(--dsw-alias-state-error-primary);
+    outline: 2px solid var(--dsw-alias-state-error-primary);
+    outline-offset: 2px;
   }
 }

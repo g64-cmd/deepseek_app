@@ -20,7 +20,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px 10px 20px;
+  padding: calc(10px + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 10px
+    max(20px, env(safe-area-inset-left));
 }
 
 .name {

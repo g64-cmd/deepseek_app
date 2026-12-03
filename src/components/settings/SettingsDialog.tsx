@@ -102,7 +102,7 @@ const SettingsContent = () => {
         className={styles.dialog}
         mainClassName={styles.dialogMain}
         onClose={() => {
-          if (!historyDelete.busy) {
+          if (!historyBusy) {
             closeSettings()
           }
         }}
@@ -498,7 +498,7 @@ const ImportConfirm = ({
 const ExportBackupFirst = () => {
   const t = useTranslate()
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<Status>(null)
   return (
     <div className={styles.importConfirmActions}>
       <Button
@@ -507,14 +507,14 @@ const ExportBackupFirst = () => {
         disabled={busy}
         onClick={() => {
           setBusy(true)
-          setFailed(false)
+          setFailed(null)
           exportFullBackup()
             .then(({ name, blob }) => platform.saveOrShareFile(name, blob))
             .then(() => {
               // 用户收起分享面板视为取消，同样不算失败
             })
-            .catch(() => {
-              setFailed(true)
+            .catch((error) => {
+              setFailed(errorStatus('historyExportFailed', error))
             })
             .finally(() => {
               setBusy(false)
@@ -525,7 +525,7 @@ const ExportBackupFirst = () => {
       </Button>
       {failed ? (
         <span className={clsx(styles.description, styles.error)}>
-          {t('historyExportFailed', { message: '' })}
+          {t(failed.key, failed.reason ? { message: t(failed.reason) } : failed.params)}
         </span>
       ) : null}
     </div>
@@ -655,7 +655,11 @@ const useHistoryImport = () => {
         setKind(kind)
       })
       .catch((error) => {
-        setStatus(errorStatus('historyImportFailed', error))
+        setStatus(
+          error instanceof BackupError
+            ? { key: error.key, error: true }
+            : errorStatus('historyImportFailed', error)
+        )
       })
       .finally(() => {
         setBusy(false)
@@ -682,8 +686,12 @@ const useHistoryImport = () => {
             : 'historyImported',
         params: { count },
       })
-    } catch {
-      setStatus({ key: 'historyImportFailed', error: true })
+    } catch (error) {
+      setStatus(
+        error instanceof BackupError
+          ? { key: error.key, error: true }
+          : errorStatus('historyImportFailed', error)
+      )
     } finally {
       importing.current = false
       setBusy(false)

@@ -315,7 +315,7 @@ export const IconTrashOutline16 = () => (
 
 export const IconWarningOutline16 = () => (
   <svg width={14} height={14} viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <g clipPath="url(#clip0_44547_450044)">
+    <g>
       <path d="M6.30017 3.32843H7.69983V7.79657H6.30017V3.32843Z" fill="currentColor" />
       <path d="M6.30017 9.01935H7.69983V10.6711H6.30017V9.01935Z" fill="currentColor" />
       <path
@@ -323,11 +323,6 @@ export const IconWarningOutline16 = () => (
         fill="currentColor"
       />
     </g>
-    <defs>
-      <clipPath id="clip0_44547_450044">
-        <rect width={14} height={14} fill="currentColor" />
-      </clipPath>
-    </defs>
   </svg>
 )
 

@@ -39,7 +39,7 @@
   margin-right: 7px;
   /* 与首行文字居中：(22 - 16) / 2 */
   margin-top: 3px;
-  color: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-static-red-400);
 }
 
 /* 整条提示不拦截点击，只有链接可点 */

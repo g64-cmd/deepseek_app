@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslate, type TranslationKey } from '../../i18n/index.js'
 import { useChatStore } from '../../services/chat/store.js'
 import { getVisibleMessages } from '../../services/chat/branches.js'
@@ -43,9 +44,17 @@ export const ReplyStatus = () => {
       }
     })
   }, [])
-  return (
-    <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-reply-status>
+  return createPortal(
+    <div
+      className="sr-only"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      data-reply-status
+      data-app-live-region="reply"
+    >
       {announcement ? t(announcement) : ''}
-    </div>
+    </div>,
+    document.body
   )
 }

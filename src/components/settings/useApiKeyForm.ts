@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiError, verifyApiKey } from '../../services/api/client.js'
 import { classifyApiError } from '../../services/api/errors.js'
 import { setApiKey } from '../../services/settings.js'
@@ -10,6 +10,8 @@ export const useApiKeyForm = (onSaved?: () => void) => {
   const [value, setValue] = useState('')
   const [verifying, setVerifying] = useState(false)
   const [failure, setFailure] = useState<{ cause: unknown } | null>(null)
+  const requestRef = useRef<AbortController | null>(null)
+  useEffect(() => () => requestRef.current?.abort(), [])
   const cause = failure?.cause
   const error =
     failure === null
@@ -29,20 +31,31 @@ export const useApiKeyForm = (onSaved?: () => void) => {
 
   const submit = async () => {
     const apiKey = value.trim()
-    if (!apiKey || verifying) {
+    if (!apiKey) {
       return
     }
+    requestRef.current?.abort()
+    const controller = new AbortController()
+    requestRef.current = controller
     setVerifying(true)
     setFailure(null)
     try {
-      await verifyApiKey(apiKey)
+      await verifyApiKey(apiKey, controller.signal)
+      if (controller.signal.aborted || requestRef.current !== controller) {
+        return
+      }
       setApiKey(apiKey)
       setValue('')
       onSaved?.()
     } catch (e) {
-      setFailure({ cause: e })
+      if (!controller.signal.aborted && requestRef.current === controller) {
+        setFailure({ cause: e })
+      }
     } finally {
-      setVerifying(false)
+      if (!controller.signal.aborted && requestRef.current === controller) {
+        requestRef.current = null
+        setVerifying(false)
+      }
     }
   }
 

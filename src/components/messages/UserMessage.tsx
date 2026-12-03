@@ -44,6 +44,14 @@ export const UserMessage = memo(function UserMessage({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(message.content)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const editTriggerRef = useRef<HTMLDivElement>(null)
+  const wasEditing = useRef(false)
+  useLayoutEffect(() => {
+    if (wasEditing.current && !editing) {
+      editTriggerRef.current?.querySelector<HTMLButtonElement>('[data-edit-trigger]')?.focus()
+    }
+    wasEditing.current = editing
+  }, [editing])
   const isMobile = useIsMobile()
   const canSend = !busy && (draft.trim() !== '' || message.files.length > 0)
 
@@ -113,6 +121,8 @@ export const UserMessage = memo(function UserMessage({
                 return
               }
               if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
                 setEditing(false)
               } else if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !isMobile) {
                 event.preventDefault()
@@ -133,9 +143,10 @@ export const UserMessage = memo(function UserMessage({
         <>
           {message.content ? <div className={styles.bubble}>{message.content}</div> : null}
           <div className={styles.bottom}>
-            <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
+            <div ref={editTriggerRef} className={clsx(styles.actions, isLast && styles.alwaysShow)}>
               {message.content ? <CopyButton text={message.content} /> : null}
               <IconButton
+                data-edit-trigger
                 icon={<IconEditOutline16 />}
                 tooltip={t('editMessage')}
                 tooltipPlacement="bottom"

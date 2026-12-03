@@ -29,7 +29,6 @@
   background-color: transparent;
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
-  outline: none;
   transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out);
 
   &:active:not(.recording):not(.disabled) {
@@ -43,7 +42,8 @@
   }
 
   &:focus-visible {
-    box-shadow: 0 0 0 2px var(--dsw-alias-button-primary-fill);
+    outline: 2px solid var(--dsw-alias-brand-text);
+    outline-offset: 2px;
   }
 }
 
@@ -169,5 +169,12 @@
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (pointer: coarse) {
+  .button {
+    min-width: 44px;
+    min-height: 44px;
   }
 }

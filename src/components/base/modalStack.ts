@@ -45,7 +45,11 @@ const updateInert = () => {
   // 沿允许区域的祖先逐层隔离兄弟节点，保留 body Portal 和嵌套抽屉的通路。
   const visit = (parent: Element) => {
     for (const child of parent.children) {
-      if (!(child instanceof HTMLElement) || roots.includes(child)) {
+      if (
+        !(child instanceof HTMLElement) ||
+        roots.includes(child) ||
+        child.hasAttribute('data-app-live-region')
+      ) {
         continue
       }
       if (roots.some((root) => child.contains(root))) {
@@ -71,17 +75,33 @@ const onKeyDown = (event: KeyboardEvent) => {
     event.preventDefault()
     event.stopImmediatePropagation()
     top.close()
-  } else if (event.key === 'Tab' && top.modal && top.root) {
-    const stops = getTabStops(top.root)
+  } else if (event.key === 'Tab') {
+    const modal = openModals.findLast((layer) => layer.modal && layer.root)
+    if (!modal?.root) {
+      return
+    }
+    const stops = [
+      ...new Set(
+        [
+          ...modalRoots(),
+          ...document.querySelectorAll<HTMLElement>('[data-app-live-region]'),
+        ].flatMap(getTabStops)
+      ),
+    ].sort((a, b) =>
+      a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+    )
     const index = stops.indexOf(document.activeElement as HTMLElement)
     if (!stops.length || index < 0 || (event.shiftKey ? index === 0 : index === stops.length - 1)) {
       event.preventDefault()
-      focus((event.shiftKey ? stops.at(-1) : stops[0]) ?? top.root)
+      focus((event.shiftKey ? stops.at(-1) : stops[0]) ?? modal.root)
     }
   }
 }
 
 const onFocusIn = (event: FocusEvent) => {
+  if (event.target instanceof Element && event.target.closest('[data-app-live-region]')) {
+    return
+  }
   const roots = modalRoots()
   if (roots.length && !roots.some((root) => root.contains(event.target as Node))) {
     const root = roots.at(-1)

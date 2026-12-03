@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslate } from '../../i18n/index.js'
 import { platform } from '../../platform/index.js'
@@ -41,6 +41,31 @@ export const ImageViewer = ({
     originX: number
     originY: number
   } | null>(null)
+  const clampOrigin = useCallback((x: number, y: number, scale: number) => {
+    const image = imageRef.current
+    const rect = image?.getBoundingClientRect()
+    const width = image?.clientWidth || (rect ? rect.width / scale : 0)
+    const height = image?.clientHeight || (rect ? rect.height / scale : 0)
+    return { x: Math.max(0, Math.min(width, x)), y: Math.max(0, Math.min(height, y)) }
+  }, [])
+  const clearDrag = (event: PointerEvent<HTMLImageElement>) => {
+    if (dragRef.current?.pointer === event.pointerId) {
+      dragRef.current = null
+    }
+  }
+  useEffect(() => {
+    const reclamp = () =>
+      setZoom((current) =>
+        current.scale === 1
+          ? current
+          : {
+              ...current,
+              ...clampOrigin(current.x, current.y, current.scale),
+            }
+      )
+    window.addEventListener('resize', reclamp)
+    return () => window.removeEventListener('resize', reclamp)
+  }, [clampOrigin])
 
   const toggleZoom = (clientX: number, clientY: number) => {
     if (zoom.scale === 1) {
@@ -65,11 +90,6 @@ export const ImageViewer = ({
       aria-label={name}
       tabIndex={-1}
       className={styles.overlay}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose()
-        }
-      }}
     >
       <div className={styles.header}>
         <span tabIndex={0} className={styles.name}>
@@ -82,7 +102,14 @@ export const ImageViewer = ({
           onClick={onClose}
         />
       </div>
-      <div className={styles.stage}>
+      <div
+        className={styles.stage}
+        onClick={(event) => {
+          if (event.target === event.currentTarget && zoom.scale === 1) {
+            onClose()
+          }
+        }}
+      >
         {url && failedUrl !== url ? (
           <img
             ref={imageRef}
@@ -121,8 +148,11 @@ export const ImageViewer = ({
               // 放大圆心随拖拽反向移动：等价于把图片朝指针方向平移
               setZoom((current) => ({
                 ...current,
-                x: drag.originX - (event.clientX - drag.startX),
-                y: drag.originY - (event.clientY - drag.startY),
+                ...clampOrigin(
+                  drag.originX - (event.clientX - drag.startX) / (ZOOM_SCALE - 1),
+                  drag.originY - (event.clientY - drag.startY) / (ZOOM_SCALE - 1),
+                  current.scale
+                ),
               }))
             }}
             onPointerUp={(event) => {
@@ -130,6 +160,8 @@ export const ImageViewer = ({
                 dragRef.current = null
               }
             }}
+            onPointerCancel={clearDrag}
+            onLostPointerCapture={clearDrag}
             draggable={false}
           />
         ) : url === undefined ? (
@@ -172,8 +204,11 @@ export const ImageViewer = ({
                 onClick={() =>
                   setZoom((current) => ({
                     ...current,
-                    x: current.x + (direction === 'Left' ? 40 : direction === 'Right' ? -40 : 0),
-                    y: current.y + (direction === 'Up' ? 40 : direction === 'Down' ? -40 : 0),
+                    ...clampOrigin(
+                      current.x + (direction === 'Left' ? 40 : direction === 'Right' ? -40 : 0),
+                      current.y + (direction === 'Up' ? 40 : direction === 'Down' ? -40 : 0),
+                      current.scale
+                    ),
                   }))
                 }
               >

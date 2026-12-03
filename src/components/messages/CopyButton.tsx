@@ -15,8 +15,9 @@ export const CopyButton = ({ text }: { text: string }) => {
   return (
     <IconButton
       icon={copied ? <IconCheckOutline16 /> : <IconCopyOutline16 />}
-      tooltip={t('copy')}
+      tooltip={t(copied ? 'copied' : 'copy')}
       tooltipPlacement="bottom"
+      tooltipCloseOnClick={false}
       onClick={async () => {
         if (copied) {
           return
@@ -26,6 +27,7 @@ export const CopyButton = ({ text }: { text: string }) => {
           return
         }
         setCopied(true)
+        clearTimeout(timerRef.current)
         timerRef.current = setTimeout(() => setCopied(false), 1000)
       }}
     />

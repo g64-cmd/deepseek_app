@@ -17,7 +17,7 @@ export const SessionItem = memo(function SessionItem({
 }: {
   session: SessionSummary
   active: boolean
-  onDelete: () => void
+  onDelete: (session: SessionSummary) => void
 }) {
   const t = useTranslate()
   const [editing, setEditing] = useState(false)
@@ -54,6 +54,7 @@ export const SessionItem = memo(function SessionItem({
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
             finish(event.currentTarget.value)
           } else if (event.key === 'Escape') {
+            event.preventDefault()
             event.stopPropagation()
             setEditing(false)
           }
@@ -91,7 +92,7 @@ export const SessionItem = memo(function SessionItem({
               label: t('delete'),
               icon: <IconTrashOutline16 />,
               danger: true,
-              onSelect: onDelete,
+              onSelect: () => onDelete(session),
             },
           ]}
         >

@@ -62,7 +62,6 @@ export const FileCard = ({
             : description
           : name
       }
-      onClick={onClick}
     >
       <div className={clsx(styles.icon, status === 'error' && onRetry && styles.retry)}>{icon}</div>
       <div className={styles.content}>
@@ -70,6 +69,14 @@ export const FileCard = ({
         <div className={styles.subCaption}>{description}</div>
       </div>
       {fileLink && <a {...fileLink} aria-label={name} />}
+      {onClick && (
+        <button
+          type="button"
+          className={styles.open}
+          onClick={onClick}
+          aria-label={t('uploadRetry', { message: `${name}: ${description}` })}
+        />
+      )}
       {openFile && (
         <button type="button" className={styles.open} onClick={openFile} aria-label={name} />
       )}

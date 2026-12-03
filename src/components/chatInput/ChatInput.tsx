@@ -107,7 +107,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     const observer = new ResizeObserver(updateLabels)
     observer.observe(toggles)
     return () => observer.disconnect()
-  }, [t])
+  }, [t, model])
 
   const acceptFiles = (files: File[]) => {
     if (files.length === 0 || useChatStore.getState().importingHistory || !ensureApiKey()) {
@@ -217,7 +217,14 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   }
 
   const send = () => {
-    if (useChatStore.getState().importingHistory || voice.status !== 'idle') {
+    const state = useChatStore.getState()
+    const currentDraft = getDraft(sessionId)
+    if (
+      state.importingHistory ||
+      (sessionId !== null && Object.hasOwn(state.streaming, sessionId)) ||
+      voice.status !== 'idle' ||
+      !prepareDraftMessage(currentDraft, useUploads.getState().tasks)
+    ) {
       return
     }
     // 文本与上传完成态由提交动作读取最新快照，不使用上一次渲染的草稿。
@@ -246,7 +253,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     >
       <DraftAttachments items={attachments} onRetry={retryFile} onRemove={removeFile} />
       {draftImagesBlocked ? (
-        <div className={styles.modelWarning}>
+        <div className={styles.modelWarning} role="alert">
           <IconWarningOutline16 />
           <span>
             {t('modelNoVisionDraftWarning', {
@@ -276,7 +283,12 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
             }
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (
+              event.key === 'Enter' &&
+              !isMobile &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
               event.preventDefault()
               send()
             }
@@ -470,9 +482,19 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
               </Button>
               <Button
                 variant="outlined"
+                disabled={!text.trim() && !attachments.some((file) => !file.isImage)}
                 onClick={() => {
                   // 移除草稿图片后仅发文字；历史图片经 dropHistoryImages 在请求组装时剔除
                   const draft = getDraft(sessionId)
+                  if (
+                    useChatStore.getState().importingHistory ||
+                    (sessionId !== null &&
+                      Object.hasOwn(useChatStore.getState().streaming, sessionId)) ||
+                    voice.status !== 'idle' ||
+                    (!draft.text.trim() && !draft.attachments.some((file) => !file.isImage))
+                  ) {
+                    return
+                  }
                   for (const file of draft.attachments.filter((item) => item.isImage)) {
                     removeDraftAttachment(sessionId, file.id)
                   }
